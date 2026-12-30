@@ -10,6 +10,9 @@ import 'managed_todo.dart';
 /// - `[ ] ` / `[x] ` at the start of a line or bullet makes a checklist item.
 /// - `TODO ` / `DOING ` / `DONE ` / `CANCELLED ` at the start of a top-level
 ///   bullet makes a managed TODO.
+/// - `1. ` / `1) ` typed in front of a line's text makes a numbered item and
+///   keeps the text (#5). Super Editor converts the empty-line case itself; a
+///   later number needs the numbered item above it, as there.
 ///
 /// Inline Markdown (`**`, backticks) stays plain text on purpose (#109).
 class FogBlockShortcutReaction extends EditReaction {
@@ -17,6 +20,17 @@ class FogBlockShortcutReaction extends EditReaction {
 
   static final _checkbox = RegExp(r'^[\[［]([ 　xXｘＸ])[\]］][ 　]');
   static final _status = RegExp(r'^(TODO|DOING|DONE|CANCELLED)[ 　]');
+  static final _ordered = RegExp(r'^(\d+)[.)] ');
+
+  /// Whether [number] may start a numbered item at [node]: 1 always, a later
+  /// number only right after the numbered item it follows.
+  static bool _continuesList(int number, DocumentNode node, Document document) {
+    if (number == 1) return true;
+    final above = document.getNodeBeforeById(node.id);
+    return above is ListItemNode &&
+        above.type == ListItemType.ordered &&
+        computeListItemOrdinalValue(above, document) == number - 1;
+  }
 
   @override
   void react(
@@ -69,6 +83,16 @@ class FogBlockShortcutReaction extends EditReaction {
         node.id,
         node.text.removeRegion(startOffset: 0, endOffset: prefix),
         ManagedTodoStatus.values.firstWhere((s) => s.marker == match[1]),
+      );
+    } else if (_ordered.firstMatch(text) case final match?
+        when match.end == typedEnd &&
+            match.end < text.length &&
+            node is ParagraphNode &&
+            _continuesList(int.parse(match[1]!), node, editContext.document)) {
+      prefix = match.end;
+      replacement = ListItemNode.ordered(
+        id: node.id,
+        text: node.text.removeRegion(startOffset: 0, endOffset: prefix),
       );
     } else {
       return;
