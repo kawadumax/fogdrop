@@ -20,21 +20,36 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.fogdrop"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        // The public app's ID. It can't change once released: another ID is
+        // another app. (The Kotlin package above keeps its old name.)
+        applicationId = "com.conelab.fogdrop"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    // The public release key comes only from the Release workflow's
+    // environment (fogdrop-private#148). Without it, a release build is signed
+    // with the debug key, so `flutter run --release` and other builds that sign
+    // separately still work.
+    val releaseKeystore = System.getenv("FOGDROP_RELEASE_KEYSTORE")
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("FOGDROP_RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("FOGDROP_RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("FOGDROP_RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(
+                if (releaseKeystore != null) "release" else "debug",
+            )
         }
     }
 }
