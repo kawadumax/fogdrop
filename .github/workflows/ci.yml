@@ -1,18 +1,15 @@
 name: Fogdrop CI
-# Runs on GitHub-hosted Linux runners, only once this repository is public (free for
-# public repositories). While it is private the jobs are skipped and the same tests run
-# on the maintainer's machine from the private operations repository instead.
+# Runs on GitHub-hosted Linux runners (free for public repositories). The jobs are
+# skipped if the repository is ever private again.
 
 on:
   # Every pull request runs both jobs, with no path filter, so that they can be
   # required checks: a filtered-out required check would wait forever.
   pull_request:
+  # Every push to main and dev too: the deploy and build workflows in the private
+  # operations repository only take a commit whose checks passed here.
   push:
     branches: [main, dev]
-    paths:
-      - 'server/worker/**'
-      - 'app/**'
-      - '.github/workflows/ci.yml'
   workflow_dispatch:
 
 permissions:
