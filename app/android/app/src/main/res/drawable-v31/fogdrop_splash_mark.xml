@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keep the mark inside Android's 192dp safe circle on a 288dp canvas.
+     This drawable is used for the launch window only, not the launcher. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="288dp" android:height="288dp"
+    android:viewportWidth="216" android:viewportHeight="216">
+    <group android:translateX="12" android:translateY="12">
+        <path android:fillColor="#3B8DC7" android:pathData="M90,31 A2.8,2.8 0,1 0,90,36.6 A2.8,2.8 0,1 0,90,31 Z M99,38 A5,5 0,1 0,99,48 A5,5 0,1 0,99,38 Z"/>
+        <path android:fillColor="#3184C0" android:pathData="M88.5,50.9 A9.2,9.2 0,1 0,88.5,69.3 A9.2,9.2 0,1 0,88.5,50.9 Z"/>
+        <path android:pathData="M93,71 C94.4,68.7 97.4,68.7 99,71 C109,88 134,100 134,124 C134,145.7 117,162.4 96,162.4 C75,162.4 58,145.7 58,124 C58,102 80.8,89 93,71 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="75" android:startY="70"
+                    android:endX="120" android:endY="164"
+                    android:startColor="#408BC3" android:endColor="#12558D"/>
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

@@ -1,0 +1,8 @@
+name: fogdrop_cli
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: '>=3.9.0 <4.0.0'
+dependencies:
+  crypto: ^3.0.6
+  path: ^1.9.1

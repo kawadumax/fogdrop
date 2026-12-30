@@ -1,0 +1,16 @@
+[
+  { "name": "Foo", "key": "foo" },
+  { "name": "  Foo  ", "key": "foo" },
+  { "name": "#Foo", "key": "foo" },
+  { "name": "##foo", "key": "#foo" },
+  { "name": "#foo bar", "key": "foo bar" },
+  { "name": "foo  bar", "key": "foo  bar" },
+  { "name": "\u3000会議\u3000", "key": "会議" },
+  { "name": "\ufefffoo\t", "key": "foo" },
+  { "name": "ＡＢＣ", "key": "ａｂｃ" },
+  { "name": "ﾃｽﾄ", "key": "ﾃｽﾄ" },
+  { "name": "テスト", "key": "テスト" },
+  { "name": "2026-12-26", "key": "2026-12-26" },
+  { "name": "ÉTÉ", "key": "été" },
+  { "name": "Straße", "key": "straße" }
+]

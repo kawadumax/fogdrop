@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="A new Flutter project.">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta id="fogdrop-touch-title" name="apple-mobile-web-app-title" content="fogdrop">
+  <link id="fogdrop-touch-icon" rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link id="fogdrop-favicon" rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>fogdrop</title>
+  <link id="fogdrop-manifest" rel="manifest" href="manifest.json">
+  <script src="deployment-hosts.js"></script>
+  <script src="deployment-branding.js"></script>
+  <style>
+    #fogdrop-startup {
+      position: fixed;
+      inset: 0;
+      z-index: 2147483647;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      gap: .7rem;
+      padding: 1.5rem;
+      background: #f7f8fa;
+      color: #19334c;
+      text-align: center;
+      font: 1rem/1.5 system-ui, sans-serif;
+    }
+    #fogdrop-startup img { width: 72px; height: 72px; border-radius: 18px; }
+    #fogdrop-startup p { margin: 0; }
+    #fogdrop-startup button {
+      padding: .45rem .9rem;
+      border: 1px solid currentColor;
+      border-radius: .6rem;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+    }
+    @media (prefers-color-scheme: dark) {
+      #fogdrop-startup { background: #141d27; color: #edf4fc; }
+    }
+  </style>
+</head>
+<body>
+  <div id="fogdrop-startup">
+    <img id="fogdrop-startup-image" src="branding/fogdrop-splash.png" width="72" height="72" alt="">
+    <strong id="fogdrop-startup-title">Fogdrop</strong>
+    <p id="fogdrop-startup-status" role="status">Loading…</p>
+    <button type="button" id="fogdrop-startup-retry" hidden>Reload</button>
+    <noscript>JavaScript is required to open Fogdrop.</noscript>
+  </div>
+  <script id="fogdrop-startup-script">
+    (() => {
+      const splash = document.getElementById('fogdrop-startup');
+      const status = document.getElementById('fogdrop-startup-status');
+      const retry = document.getElementById('fogdrop-startup-retry');
+      const splashImage = document.getElementById('fogdrop-startup-image');
+      if (document.documentElement.dataset.fogdropSplash) {
+        splashImage.src = document.documentElement.dataset.fogdropSplash;
+      }
+      const japanese = /^ja(?:-|$)/i.test(navigator.language);
+      document.documentElement.lang = japanese ? 'ja' : 'en';
+      document.getElementById('fogdrop-startup-title').textContent = document.title;
+      status.textContent = japanese ? '読み込み中…' : 'Loading…';
+      retry.textContent = japanese ? '再読み込み' : 'Reload';
+      retry.addEventListener('click', () => window.location.reload());
+      const showRetry = (message) => {
+        status.textContent = message;
+        retry.hidden = false;
+      };
+      const timeout = window.setTimeout(() => showRetry(japanese
+        ? '読み込みに時間がかかっています。'
+        : 'This is taking longer than usual.'), 12000);
+      window.addEventListener('flutter-first-frame', () => {
+        window.clearTimeout(timeout);
+        // Let the renderer paint before removing the cover, with no fixed dwell.
+        window.requestAnimationFrame(() => window.requestAnimationFrame(() => splash.remove()));
+      }, {once: true});
+      const bootstrap = document.createElement('script');
+      bootstrap.src = 'flutter_bootstrap.js';
+      bootstrap.async = true;
+      bootstrap.addEventListener('error', () => {
+        window.clearTimeout(timeout);
+        showRetry(japanese ? '読み込めませんでした。' : 'Fogdrop couldn’t load.');
+      }, {once: true});
+      document.body.append(bootstrap);
+    })();
+  </script>
+</body>
+</html>

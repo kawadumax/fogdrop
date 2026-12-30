@@ -1,0 +1,85 @@
+name: Fogdrop CI
+# Runs on GitHub-hosted Linux runners, only once this repository is public (free for
+# public repositories). While it is private the jobs are skipped and the same tests run
+# on the maintainer's machine from the private operations repository instead.
+
+on:
+  pull_request:
+    paths:
+      - 'server/worker/**'
+      - 'app/**'
+      - '.github/workflows/ci.yml'
+  push:
+    branches: [main, dev]
+    paths:
+      - 'server/worker/**'
+      - 'app/**'
+      - '.github/workflows/ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fogdrop-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  worker:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: server/worker
+    env:
+      RUSTUP_TOOLCHAIN: '1.93.0'
+      WORKER_BUILD_VERSION: '0.9.0'
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.22.0'
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown --component rustfmt --component clippy
+      - run: cargo fmt --check
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Install the pinned worker-build CLI
+        run: cargo install worker-build --version "$WORKER_BUILD_VERSION" --locked
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:integration
+      - name: Run the access, weather, Mastodon and backup tests
+        run: npm run test:access
+
+  app:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    env:
+      FLUTTER_VERSION: '3.41.1'
+      FLUTTER_REV: '582a0e7c5581dc0ca5f7bfd8662bb8db6f59d536'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.22.0'
+      - name: Use Flutter at the pinned revision
+        run: |
+          sdk="$RUNNER_TEMP/flutter"
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$sdk"
+          test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter test --no-pub
+      - run: node tool/test-deployment-branding.mjs
+      - run: flutter build web --no-pub --release --no-web-resources-cdn --no-wasm-dry-run --pwa-strategy=none --target lib/main_web_d1.dart

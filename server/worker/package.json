@@ -1,0 +1,17 @@
+{
+  "name": "fogdrop-worker-tools",
+  "version": "0.1.0",
+  "private": true,
+  "devDependencies": {
+    "fflate": "0.8.2",
+    "miniflare": "5.20261129.0-beta",
+    "wrangler": "4.170.0"
+  },
+  "scripts": {
+    "db:local": "wrangler d1 migrations apply DB --local",
+    "test:integration": "node --test tests/local-d1.mjs",
+    "test:access": "node --test tests/access-private.mjs tests/weather-source.mjs tests/mastodon-oauth.mjs tests/backup-restore.mjs tests/owner-password.mjs tests/owner-session.mjs tests/owner-setup.mjs",
+    "owner:password": "node scripts/set-owner-password.mjs",
+    "backup:restore": "node scripts/restore-backup.mjs"
+  }
+}

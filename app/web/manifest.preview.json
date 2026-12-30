@@ -1,0 +1,33 @@
+{
+  "name": "Fogdrop Preview",
+  "short_name": "Fog Preview",
+  "start_url": ".",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#563216",
+  "theme_color": "#563216",
+  "description": "Fogdrop preview edition",
+  "icons": [
+    {
+      "src": "branding/preview-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "branding/preview-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "share_target": {
+    "action": "./",
+    "method": "GET",
+    "params": {
+      "url": "fog_share_url",
+      "title": "fog_share_title",
+      "text": "fog_share_text"
+    }
+  }
+}

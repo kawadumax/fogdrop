@@ -1,0 +1,72 @@
+{
+  "comment": "Existing raw design values allowed per rule and file. Numbers may only go down. See documents/design-tokens.md.",
+  "rules": {
+    "spacing": {
+      "lib/deployment/deployment_branding.dart": 1,
+      "lib/editor/fog_markdown_style.dart": 2,
+      "lib/editor/fogdrop_editor.dart": 6,
+      "lib/editor/managed_task_component.dart": 2,
+      "lib/ui/components/advanced_filters_panel.dart": 2,
+      "lib/ui/components/daily_note_stream.dart": 2,
+      "lib/ui/components/fog_capture_feedback.dart": 1,
+      "lib/ui/components/fog_composer_submit.dart": 1,
+      "lib/ui/components/fog_timeline.dart": 7,
+      "lib/ui/components/hosted_fog_images.dart": 3,
+      "lib/ui/components/inline_composer.dart": 5,
+      "lib/ui/components/managed_todo_badge.dart": 1,
+      "lib/ui/components/mastodon_source.dart": 1,
+      "lib/ui/components/mobile_composer_sheet.dart": 4,
+      "lib/ui/components/sidebar_drop_list.dart": 5,
+      "lib/ui/layouts/home_layout.dart": 6,
+      "lib/ui/pages/all_drops_page.dart": 9,
+      "lib/ui/pages/drop_editor_page.dart": 3,
+      "lib/ui/pages/fog_reference_results_page.dart": 4,
+      "lib/ui/pages/managed_todos_page.dart": 2
+    },
+    "radius": {
+      "lib/editor/fogdrop_editor.dart": 1,
+      "lib/editor/managed_task_component.dart": 1,
+      "lib/ui/components/fog_composer_submit.dart": 1,
+      "lib/ui/components/hosted_fog_images.dart": 2,
+      "lib/ui/components/inline_composer.dart": 1,
+      "lib/ui/components/managed_todo_badge.dart": 1,
+      "lib/ui/components/mobile_composer_sheet.dart": 1,
+      "lib/ui/components/timeline_calendar_button.dart": 1,
+      "lib/ui/pages/all_drops_page.dart": 1
+    },
+    "font-size": {
+      "lib/editor/fog_markdown_style.dart": 2,
+      "lib/editor/fogdrop_editor.dart": 1,
+      "lib/ui/components/advanced_filters_panel.dart": 1,
+      "lib/ui/components/fog_timeline.dart": 2,
+      "lib/ui/components/sidebar_drop_list.dart": 3,
+      "lib/ui/pages/drop_editor_page.dart": 1
+    },
+    "font-weight": {
+      "lib/deployment/deployment_branding.dart": 1,
+      "lib/ui/components/advanced_filters_panel.dart": 1,
+      "lib/ui/components/sidebar_drop_list.dart": 1,
+      "lib/ui/layouts/home_layout.dart": 3,
+      "lib/ui/pages/all_drops_page.dart": 1,
+      "lib/ui/pages/drop_editor_page.dart": 2
+    },
+    "font-family": {},
+    "color": {
+      "lib/deployment/deployment_branding.dart": 6,
+      "lib/ui/components/fog_timeline.dart": 1,
+      "lib/ui/components/hosted_fog_images.dart": 2,
+      "lib/ui/components/inline_composer.dart": 1
+    },
+    "alpha": {
+      "lib/ui/components/advanced_filters_panel.dart": 1,
+      "lib/ui/components/fog_timeline.dart": 3,
+      "lib/ui/components/mobile_composer_sheet.dart": 1,
+      "lib/ui/components/sidebar_drop_list.dart": 1,
+      "lib/ui/components/timeline_calendar_button.dart": 2,
+      "lib/ui/pages/settings_page.dart": 1
+    },
+    "elevation": {
+      "lib/ui/components/fog_timeline.dart": 1
+    }
+  }
+}

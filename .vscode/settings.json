@@ -1,0 +1,6 @@
+{
+    "rust-analyzer.linkedProjects": [
+        "server/worker/Cargo.toml"
+    ],
+    "rust-analyzer.server.path": "rust-analyzer"
+}

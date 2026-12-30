@@ -1,0 +1,22 @@
+name = "fogdrop-local-rust"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-12-04"
+workers_dev = false
+preview_urls = false
+
+[build]
+command = "worker-build --release"
+
+# This is a placeholder ID for local Wrangler D1 only. Do not deploy this config.
+[[d1_databases]]
+binding = "DB"
+database_name = "fogdrop-local-rust"
+database_id = "3e26c67c-099b-4b57-9193-21eb7edbd0ad"
+remote = false
+migrations_dir = "migrations"
+
+# Local emulation only. Deployed environments need their own private buckets.
+[[r2_buckets]]
+binding = "IMAGES"
+bucket_name = "fogdrop-local-images"
+remote = false

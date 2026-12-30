@@ -1,0 +1,9 @@
+/target/
+/build/
+/.wrangler/
+/.tools/
+/node_modules/
+.dev.vars*
+.env*
+/wrangler.private.generated.json
+/wrangler.locked.generated.json

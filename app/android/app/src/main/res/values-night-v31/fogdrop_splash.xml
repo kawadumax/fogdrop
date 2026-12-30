@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowSplashScreenBackground">#141D27</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/fogdrop_splash_mark</item>
+        <item name="android:windowBackground">#141D27</item>
+    </style>
+</resources>
