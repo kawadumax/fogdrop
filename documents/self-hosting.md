@@ -107,7 +107,7 @@ Once that's done, you can delete `FOGDROP_SETUP_CODE`. Without it, `/setup` does
 
 ## 7. Connect the Android app (#146)
 
-1. On first start, the Android app asks for your server's URL. Enter the `FOGDROP_ORIGIN` value, such as `https://fogdrop.<your-subdomain>.workers.dev`. Only `https://` is accepted, except `http://localhost` and `http://127.0.0.1` for local testing.
+1. Install the APK from the latest [GitHub Release](https://github.com/kawadumax/fogdrop/releases/latest). On first start, the Android app asks for your server's URL. Enter the `FOGDROP_ORIGIN` value, such as `https://fogdrop.<your-subdomain>.workers.dev`. Only `https://` is accepted, except `http://localhost` and `http://127.0.0.1` for local testing.
 2. The app checks the address with `GET /api/v1/instance`, which answers `{"service":"fogdrop","device_pairing":true}` when the Worker accepts app connections. That needs an owner mode, `FOGDROP_DEVICE_INGRESS` set to `combined_path`, `FOGDROP_UNIFIED_API` set to `1`, and the request coming to `FOGDROP_ORIGIN`.
 3. In the Web app, open Settings and choose "Connect Android" to issue a connection code, then enter it in the app.
 

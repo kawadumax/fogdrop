@@ -1369,11 +1369,18 @@ class _RichDraftState extends State<_RichDraft> {
 
   void _indent(bool increase) {
     final id = _composer.selection?.extent.nodeId;
-    if (id != null && widget.document.getNodeById(id) is ListItemNode) {
+    final node = id == null ? null : widget.document.getNodeById(id);
+    if (node is ListItemNode) {
       _editor.execute([
         increase
-            ? IndentListItemRequest(nodeId: id)
-            : UnIndentListItemRequest(nodeId: id),
+            ? IndentListItemRequest(nodeId: node.id)
+            : UnIndentListItemRequest(nodeId: node.id),
+      ]);
+    } else if (node is TaskNode) {
+      // Checklist rows nest like bullets (#4); Super Editor keeps a row at
+      // most one step deeper than the checklist row above it.
+      _editor.execute([
+        increase ? IndentTaskRequest(node.id) : UnIndentTaskRequest(node.id),
       ]);
     }
     _focus.requestFocus();
@@ -1472,6 +1479,18 @@ class _RichDraftState extends State<_RichDraft> {
             onPressed: widget.enabled ? _list : null,
           )
         : control(labels.editorBullets, Icons.format_list_bulleted, _list);
+    final indentControls = [
+      control(
+        labels.editorIndent,
+        Icons.format_indent_increase,
+        () => _indent(true),
+      ),
+      control(
+        labels.editorOutdent,
+        Icons.format_indent_decrease,
+        () => _indent(false),
+      ),
+    ];
     final controls = <IconButton>[
       control(
         labels.editorBold,
@@ -1490,18 +1509,11 @@ class _RichDraftState extends State<_RichDraft> {
         _checkboxInsertButton(context, widget.enabled, _insertTask),
         _managedInsertButton(context, widget.enabled, _insertManagedTodo),
       ],
+      if (!widget.compact) control(labels.editorHeading, Icons.title, _heading),
+      // Fog composers are compact, but still need nesting (#4). The capture
+      // sheet puts them after its own list buttons below.
+      if (chrome == null) ...indentControls,
       if (!widget.compact) ...[
-        control(labels.editorHeading, Icons.title, _heading),
-        control(
-          labels.editorIndent,
-          Icons.format_indent_increase,
-          () => _indent(true),
-        ),
-        control(
-          labels.editorOutdent,
-          Icons.format_indent_decrease,
-          () => _indent(false),
-        ),
         control(labels.editorUndo, Icons.undo, () {
           _editor.undo();
           _focus.requestFocus();
@@ -1545,6 +1557,7 @@ class _RichDraftState extends State<_RichDraft> {
             ...controls,
             _checkboxInsertButton(context, widget.enabled, _insertTask),
             _managedInsertButton(context, widget.enabled, _insertManagedTodo),
+            ...indentControls,
           ], menu: markdownMenu);
 
     if (widget.asSliver) {

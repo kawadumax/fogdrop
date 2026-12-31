@@ -43,6 +43,73 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Fog capture tools indent bullets and checklist rows (#4)', (
+    t,
+  ) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FogdropEditor(
+            controller: controller,
+            compact: true,
+            captureChrome: const FogCaptureChrome(
+              hint: 'Jot',
+              submit: SizedBox.shrink(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    final editor = t.widget<SuperEditor>(find.byType(SuperEditor));
+    final document = editor.editor.document;
+    final rows = <DocumentNode>[
+      ListItemNode.unordered(id: 'eggs', text: AttributedText('Eggs')),
+      ListItemNode.unordered(id: 'milk', text: AttributedText('Milk')),
+      TaskNode(id: 'call', text: AttributedText('Call'), isComplete: false),
+      TaskNode(id: 'book', text: AttributedText('Book'), isComplete: false),
+    ];
+    editor.editor.execute([
+      ReplaceNodeRequest(
+        existingNodeId: document.first.id,
+        newNode: rows.first,
+      ),
+      for (var i = 1; i < rows.length; i++)
+        InsertNodeAfterNodeRequest(
+          existingNodeId: rows[i - 1].id,
+          newNode: rows[i],
+        ),
+    ]);
+    await t.pump();
+    Future<void> tapOn(String id, String tooltip) async {
+      editor.editor.execute([
+        ChangeSelectionRequest(
+          DocumentSelection.collapsed(
+            position: DocumentPosition(
+              nodeId: id,
+              nodePosition: const TextNodePosition(offset: 0),
+            ),
+          ),
+          SelectionChangeType.placeCaret,
+          SelectionReason.userInteraction,
+        ),
+      ]);
+      await t.tap(find.byTooltip(tooltip));
+      await t.pump();
+    }
+
+    await tapOn('milk', 'Indent');
+    await tapOn('book', 'Indent');
+    expect((document.getNodeById('milk')! as ListItemNode).indent, 1);
+    expect((document.getNodeById('book')! as TaskNode).indent, 1);
+
+    await tapOn('book', 'Outdent');
+    expect((document.getNodeById('book')! as TaskNode).indent, 0);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'tapping the blank Drop writing area opens the Android IME',
     (t) async {
