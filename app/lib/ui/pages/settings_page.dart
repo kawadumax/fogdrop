@@ -22,9 +22,14 @@ import 'package:fogdrop/ui/components/settings_section.dart';
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
-  static final _privacyPolicy = Uri.parse(
-    'https://github.com/fogdrop/privacy-policy',
-  );
+  /// The privacy policy on the Fogdrop website, in the app's language when
+  /// the site has it (English, Japanese, Chinese), and in English otherwise.
+  static Uri privacyPolicyUrl(String languageCode) {
+    final lang = const {'ja', 'zh'}.contains(languageCode)
+        ? languageCode
+        : 'en';
+    return Uri.parse('https://fogdrop.pages.dev/$lang/privacy');
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -142,7 +147,9 @@ class SettingsPage extends ConsumerWidget {
                 trailing: const Icon(Icons.open_in_new),
                 onTap: () async {
                   if (!await launchUrl(
-                        _privacyPolicy,
+                        privacyPolicyUrl(
+                          Localizations.localeOf(context).languageCode,
+                        ),
                         mode: LaunchMode.externalApplication,
                       ) &&
                       context.mounted) {
