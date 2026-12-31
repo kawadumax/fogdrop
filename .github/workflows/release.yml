@@ -1,8 +1,10 @@
 name: Release
 
-# Builds the public Android APK, signed with the release key (fogdrop-private#148), and
-# optionally publishes it as a GitHub Release. Manual only: a push never releases.
+# Builds the public Android APK, signed with the release key (fogdrop-private#148), and the
+# self-hosting server bundle (prebuilt Worker and Web app, fogdrop-private#147), and
+# optionally publishes both as a GitHub Release. Manual only: a push never releases.
 # The key lives in the "Release" environment, which needs the maintainer's approval.
+# Everything is built from scratch from the checked-out commit.
 on:
   workflow_dispatch:
     inputs:
@@ -106,9 +108,86 @@ jobs:
           path: ${{ steps.apk.outputs.file }}
           retention-days: 5
 
+  server:
+    name: Build the self-hosting server bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      file: ${{ steps.bundle.outputs.file }}
+    env:
+      RUSTUP_TOOLCHAIN: '1.93.0'
+      WORKER_BUILD_VERSION: '0.9.0'
+      WRANGLER_SEND_METRICS: 'false'
+      FLUTTER_VERSION: '3.41.1'
+      FLUTTER_REV: '582a0e7c5581dc0ca5f7bfd8662bb8db6f59d536'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.22.0'
+
+      - name: Read the version
+        id: version
+        run: |
+          line=$(grep '^version:' app/pubspec.yaml | sed 's/version: //')
+          version=${line%%+*}
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Unexpected version: $line"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install the pinned Rust toolchain and worker-build
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          cargo install worker-build --version "$WORKER_BUILD_VERSION" --locked
+
+      - name: Build the Worker
+        working-directory: server/worker
+        run: worker-build --release
+
+      - name: Use Flutter at the pinned revision
+        run: |
+          sdk="$RUNNER_TEMP/flutter"
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$sdk"
+          test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+
+      - name: Build the Web app
+        working-directory: app
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build web --no-pub --release --no-web-resources-cdn --no-wasm-dry-run --pwa-strategy=none --target lib/main_web_d1.dart
+
+      - name: Put the bundle together
+        id: bundle
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          bash server/selfhost/build-bundle.sh "$VERSION" "$GITHUB_SHA" dist
+          echo "file=fogdrop-server-$VERSION.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Check that the bundle deploys (dry run, no account)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          check="$RUNNER_TEMP/bundle-check"
+          mkdir -p "$check"
+          unzip -q "dist/fogdrop-server-$VERSION.zip" -d "$check"
+          cd "$check/fogdrop-server-$VERSION"
+          npm ci --no-audit --no-fund
+          npm run check
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: server-bundle
+          path: dist/
+          retention-days: 5
+
   release:
     name: Publish the GitHub Release
-    needs: android
+    needs: [android, server]
     if: inputs.publish
     runs-on: ubuntu-latest
     permissions:
@@ -122,6 +201,10 @@ jobs:
         with:
           name: android-apk
 
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: server-bundle
+
       # A normal release, not a pre-release: the app's update check only reads the
       # latest release.
       - uses: softprops/action-gh-release@72f2c25fcb47643c292f7107632f7a47c1df5cd8 # v2.3.2
@@ -130,7 +213,10 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Fogdrop ${{ needs.android.outputs.version }}
           body_path: release-notes/${{ needs.android.outputs.version }}.md
-          files: ${{ needs.android.outputs.file }}
+          files: |
+            ${{ needs.android.outputs.file }}
+            ${{ needs.server.outputs.file }}
+            ${{ needs.server.outputs.file }}.sha256
           draft: false
           prerelease: false
           make_latest: 'true'
