@@ -49,6 +49,8 @@ jobs:
       - run: npm run test:integration
       - name: Run the access, weather, Mastodon and backup tests
         run: npm run test:access
+      - name: Test the self-hosting setup script
+        run: node --test ../selfhost/tests/*.test.mjs
 
   app:
     if: ${{ !github.event.repository.private }}

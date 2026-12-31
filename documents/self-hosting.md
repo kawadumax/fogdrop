@@ -4,12 +4,33 @@ These steps run the Fogdrop Worker and the Web app on your own Cloudflare accoun
 
 Everything runs in one Worker. The Rust Worker serves the API and also serves the Flutter Web files (static assets). Data goes into D1 and images into R2.
 
+There are two ways to set it up:
+
+- **The prebuilt server bundle (recommended).** Each [GitHub Release](https://github.com/kawadumax/fogdrop/releases/latest) has `fogdrop-server-<version>.zip` with the Worker and the Web app already built. You need only Node.js 22 and a Cloudflare account. See the next section.
+- **Building from source.** You need Rust, `worker-build` and Flutter. See "Build from source" below.
+
 ## Current limits
 
-- **Deploying needs Wrangler (the command line).** `server/worker/wrangler.toml` in the repository is for local development only. Make your own deploy config from the example below. There is no "Deploy to Cloudflare" button yet.
+- Both ways use Wrangler (the command line). There is no "Deploy to Cloudflare" button yet.
+- `server/worker/wrangler.toml` in the repository is for local development only.
 - The password is the one thing you don't set on the command line. You choose it in the browser at `/setup`.
 
-## What you need
+## Set up with the prebuilt server bundle
+
+1. Download `fogdrop-server-<version>.zip` (and its `.sha256` file, to check it with `sha256sum -c`) from the latest release and unzip it.
+2. In the unzipped folder, run `npm ci` and then `npm run setup`.
+3. The setup signs in to Cloudflare, asks for the names (Enter keeps the defaults) and the address, creates D1 and R2, applies the migrations, deploys, and prints a one-time setup code.
+4. Open `/setup` at your address and enter the setup code and your password (step 6 below).
+
+Leave the address empty to use the Worker's `workers.dev` address; the setup finds it after the first deploy. For your own domain, pass it as `npm run setup -- --origin https://notes.example.org` (the domain's zone has to be on the same account).
+
+The setup keeps your answers in `fogdrop-settings.json` and writes `wrangler.jsonc`. To update, unzip the new version, copy `fogdrop-settings.json` into it, and run `npm ci` and `npm run setup` again: it backs up D1 into `backups/`, applies new migrations and deploys. `npm run setup -- --new-setup-code` sets a new setup code if you forget your password. The bundle's `README.md` has the details.
+
+The release workflow builds the bundle from scratch from the release's commit. `bundle.json` in the zip names that commit.
+
+## Build from source
+
+### What you need
 
 - A Cloudflare account (Workers, D1 and R2)
 - Node.js 22, Rust 1.93 with the `wasm32-unknown-unknown` target, and `worker-build` 0.9.0
@@ -23,7 +44,7 @@ npm ci
 npx wrangler login
 ```
 
-## 1. Create D1 and R2
+### 1. Create D1 and R2
 
 Run these in `server/worker`. The names are up to you.
 
@@ -34,7 +55,7 @@ npx wrangler r2 bucket create fogdrop-images
 
 Note the `database_id` that `d1 create` prints.
 
-## 2. Build the Web app
+### 2. Build the Web app
 
 From the repository root:
 
@@ -46,7 +67,7 @@ flutter build web --release --no-web-resources-cdn --no-wasm-dry-run --pwa-strat
 
 This creates `app/build/web`.
 
-## 3. Write a deploy config
+### 3. Write a deploy config
 
 Create a file such as `server/worker/wrangler.selfhost.jsonc`. It holds your account's IDs, so don't commit it.
 
@@ -81,7 +102,7 @@ Create a file such as `server/worker/wrangler.selfhost.jsonc`. It holds your acc
 - Any `namespace_id` works for `ratelimits`, as long as it doesn't clash with another one in your account. Without `LOGIN_LIMIT`, neither sign-in nor setting the password works.
 - `combined_path` and `FOGDROP_UNIFIED_API` let the Android app connect to the same URL (see "Connect the Android app" below).
 
-## 4. Create the tables in D1
+### 4. Create the tables in D1
 
 ```sh
 npx wrangler d1 migrations apply fogdrop --remote --config wrangler.selfhost.jsonc
@@ -89,7 +110,7 @@ npx wrangler d1 migrations apply fogdrop --remote --config wrangler.selfhost.jso
 
 Deploying the Worker doesn't change D1 by itself. Run this command again whenever a new version includes migrations.
 
-## 5. Set the setup code and deploy
+### 5. Set the setup code and deploy
 
 The setup code (the secret `FOGDROP_SETUP_CODE`) is a string of 16 characters or more that you use once, to choose your password. Add it in the Cloudflare dashboard as a **secret** under the Worker's "Settings → Variables and Secrets". Type the value on that screen and don't show it to anyone. The Worker has to exist first, so the order is:
 
@@ -99,7 +120,7 @@ npx wrangler deploy --config wrangler.selfhost.jsonc
 
 After deploying, add `FOGDROP_SETUP_CODE` in the dashboard.
 
-## 6. Choose your password
+### 6. Choose your password
 
 Opening the `FOGDROP_ORIGIN` URL takes you to `/setup`. Enter the setup code and a password of 12 characters or more twice. The password is saved in D1 and you are signed in. Only a hash of the password is stored.
 
@@ -121,6 +142,8 @@ You can change the server later in the app's settings. The app then signs out an
 A setup code that was already used can't reset the password. A reset signs out every browser. Your data stays as it is.
 
 ## Updating
+
+With the prebuilt bundle, see "Set up with the prebuilt server bundle" above. From source:
 
 1. Build the Web app again from the new code (step 2).
 2. Apply the migrations (step 4).

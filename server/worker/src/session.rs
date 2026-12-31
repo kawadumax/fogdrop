@@ -386,7 +386,7 @@ fn setup_html(state: SetupState, error: Option<&str>) -> String {
     let (title, lead) = match state {
         SetupState::First => (
             "はじめての設定",
-            "Cloudflare のダッシュボードで決めた合言葉（FOGDROP_SETUP_CODE）と、これから使うパスワードを入れてください。",
+            "セットアップで表示された合言葉（または Cloudflare のダッシュボードで決めた FOGDROP_SETUP_CODE）と、これから使うパスワードを入れてください。",
         ),
         SetupState::Reset => (
             "パスワードの再設定",
