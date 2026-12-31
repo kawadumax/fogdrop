@@ -2,6 +2,8 @@
 
 Fogdrop is a personal knowledge tool that joins a microblog and a PKM. Write small notes (Fogs) the moment they come to you, and let them gather later into named pages (Drops). A Drop's title is also its tag. See [the concept](documents/concept.md).
 
+- **Website:** [fogdrop.pages.dev](https://fogdrop.pages.dev), with a short guide in English, Japanese and Chinese.
+- **Download:** the Android app is on [the latest release](https://github.com/kawadumax/fogdrop/releases/latest).
 - **Runs on:** the Web and Android. Windows is not supported yet (planned).
 - **Server:** one Cloudflare Worker with D1 and R2 on your own account. See [self-hosting](documents/self-hosting.md).
 - **Repository map:** [architecture](documents/architecture.md).
