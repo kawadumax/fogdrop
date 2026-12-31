@@ -151,6 +151,8 @@ With the prebuilt bundle, see "Set up with the prebuilt server bundle" above. Fr
 
 It's safest to back up D1 first (`npx wrangler d1 export fogdrop --remote --output fogdrop-backup.sql --config wrangler.selfhost.jsonc`).
 
+For what to back up, how to restore and where your data is kept, see [backup-and-data.md](backup-and-data.md).
+
 ## Where the Android app checks for updates (#111)
 
 When the Android app checks for an update from its settings, it first asks the connected Worker where to look, at `GET /api/v1/app/update`. The Worker variable `FOGDROP_APP_UPDATE_SOURCE` chooses:

@@ -37,6 +37,8 @@ To use your own domain, give it as the address (`npm run setup -- --origin https
 
 An update first saves a backup of D1 in `backups/`, then applies new migrations and deploys. Your data and your password stay as they are.
 
+To restore one of those backups, and for other ways to back up, see [Your data: backups and restore](https://github.com/kawadumax/fogdrop/blob/main/documents/backup-and-data.md).
+
 ## Connect the Android app
 
 Install the APK from the same GitHub Release. On first start the app asks for your server's address. Then, in the Web app, open Settings → "Connect Android" to get a connection code and enter it in the app.
