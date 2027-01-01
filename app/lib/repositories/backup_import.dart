@@ -275,10 +275,15 @@ ImportPlan planImport(
       }
     }
 
+    // The outside tool that posted the Fog, if any, comes back with it.
+    final source = {
+      if (row['source_id'] != null) 'source_id': row['source_id'],
+      if (row['source_ref'] != null) 'source_ref': row['source_ref'],
+    };
     if (server == null) {
       summary.fresh++;
       uploadZipImages(id);
-      fogs.add(_putFog(id, body, created, images, null));
+      fogs.add(_putFog(id, body, created, images, null, source: source));
       continue;
     }
     if (server.deleted) {
@@ -293,6 +298,7 @@ ImportPlan planImport(
           created,
           images,
           server,
+          source: source,
         ),
       );
       continue;
@@ -473,8 +479,9 @@ Map<String, Object?> _putFog(
   String body,
   int created,
   List<Map<String, dynamic>> images,
-  ServerItem? server,
-) => {
+  ServerItem? server, {
+  Map<String, Object?> source = const {},
+}) => {
   'op': 'put_fog',
   'id': id,
   'body': body,
@@ -486,6 +493,7 @@ Map<String, Object?> _putFog(
           'state': server.deleted ? 'deleted' : 'live',
           'revision': server.revision,
         },
+  ...source,
 };
 
 Map<String, Object?> _putDrop(
