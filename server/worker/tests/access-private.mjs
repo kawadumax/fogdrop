@@ -215,6 +215,7 @@ test('private Worker verifies Access and device assertions', async t => {
   assert.equal((await req(api, { headers: deviceHeaders })).status, 401);
   assert.equal((await native(api, { headers: { ...deviceHeaders, Origin: origin } })).status, 401);
   assert.equal((await native('/api/v1/export/fogs', { headers: deviceHeaders })).status, 404);
+  assert.equal((await native('/api/v1/import/check', { method: 'POST', headers: deviceHeaders, body: '{}' })).status, 404);
   const onPhone = await native(api, { headers: deviceHeaders });
   assert.equal(onPhone.status, 200, await onPhone.clone().text());
   assert.equal((await onPhone.json()).items[0].body, 'A private Fog');

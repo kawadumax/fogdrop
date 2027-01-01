@@ -27,6 +27,10 @@ pub(crate) fn name_key(name: &str) -> String {
 /// as a name key, so `#Fogdrop-Conflict` is reserved too.
 pub(crate) const RESERVED_PREFIX: &str = "fogdrop-";
 
+/// The Drops Fogdrop makes itself: what a backup import could not merge,
+/// and what it brought back after it had been deleted.
+pub(crate) const SYSTEM_NAMES: [&str; 2] = ["fogdrop-conflict", "fogdrop-restored"];
+
 /// Whether the name key [key] is reserved for Fogdrop.
 pub(crate) fn is_reserved(key: &str) -> bool {
     key.starts_with(RESERVED_PREFIX)

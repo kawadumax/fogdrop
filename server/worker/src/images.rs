@@ -47,27 +47,35 @@ pub fn parse(input: Vec<String>) -> ApiResult<Vec<(Image, Vec<u8>)>> {
             }
             let bytes = STANDARD.decode(data).map_err(|_| INVALID)?;
             total += bytes.len();
-            if bytes.len() > MAX_IMAGE_BYTES || total > MAX_TOTAL_BYTES {
+            if total > MAX_TOTAL_BYTES {
                 return Err(LIMIT);
             }
-            let mime = if let Some(size) = png_size(&bytes) {
-                dimensions(size)?;
-                "image/png"
-            } else if let Some(size) = jpeg_size(&bytes) {
-                dimensions(size)?;
-                "image/jpeg"
-            } else {
-                return Err(INVALID);
-            };
-            Ok((
-                Image {
-                    id: format!("{:x}", Sha256::digest(&bytes)),
-                    mime: mime.to_owned(),
-                },
-                bytes,
-            ))
+            parse_bytes(bytes)
         })
         .collect()
+}
+
+/// One image uploaded as raw bytes: a JPEG or PNG of at most 4 MiB.
+pub fn parse_bytes(bytes: Vec<u8>) -> ApiResult<(Image, Vec<u8>)> {
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err(LIMIT);
+    }
+    let mime = if let Some(size) = png_size(&bytes) {
+        dimensions(size)?;
+        "image/png"
+    } else if let Some(size) = jpeg_size(&bytes) {
+        dimensions(size)?;
+        "image/jpeg"
+    } else {
+        return Err(INVALID);
+    };
+    Ok((
+        Image {
+            id: format!("{:x}", Sha256::digest(&bytes)),
+            mime: mime.to_owned(),
+        },
+        bytes,
+    ))
 }
 
 fn dimensions((width, height): (u32, u32)) -> ApiResult<()> {

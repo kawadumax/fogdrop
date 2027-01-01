@@ -55,6 +55,30 @@ The D1-backed Web app stores Drops separately from Fogs. See the
 revision checks, and browser-local data. Stale saves return a conflict rather
 than overwriting a newer edit.
 
+## Backup import API
+
+The Web app imports a backup ZIP into a running server through these calls
+(#19). Like the export, they need the owner's browser login (Access or session
+mode), `X-Fogdrop-Import: 1` and a same-origin request; paired devices can't
+use them. Nothing here removes data.
+
+| Call | Use |
+| --- | --- |
+| `POST /api/v1/import/check` | `{fogs, drops, names}` (up to 100 each): the server's row for each Fog and Drop ID (a deleted one has `deleted_at_ms` and an empty body; an ID the server never had is left out), and the live Drop that owns each name |
+| `PUT /api/v1/import/images/fog/{fog}/{sha256}` | One Fog image from the ZIP, as raw JPEG or PNG bytes. Stored once; the ID must be the bytes' SHA-256 |
+| `POST /api/v1/import/apply` | `{ops}` (up to 32), written in one D1 transaction |
+
+Each write names the state it expects, `{"state":"absent"}`,
+`{"state":"live","revision":n}` or `{"state":"deleted","revision":n}`, and the
+reply gives one result per write: `written`, `stale` (the server no longer
+matches; check again), `name_taken`, `image_missing` (upload the images
+first), or `kept` (a Daily Note, Drop activity or source entry the server
+already has, which the import never replaces). The writes are `put_fog`,
+`put_drop`, `daily_note`, `drop_activity` and `source_entry`. A Drop name
+starting with `fogdrop-` is refused, except `fogdrop-conflict` and
+`fogdrop-restored`, which the import makes for what it could not merge and
+what it brought back.
+
 ## Verification
 
 From this directory, `cargo fmt --check && cargo test --locked` checks the
