@@ -124,6 +124,12 @@ abstract class AppLocalizations {
   /// **'A Drop with this title already exists.'**
   String get duplicateDropTitle;
 
+  /// No description provided for @reservedDropName.
+  ///
+  /// In en, this message translates to:
+  /// **'Names starting with \"fogdrop-\" are kept for Fogdrop.'**
+  String get reservedDropName;
+
   /// The title of the application
   ///
   /// In en, this message translates to:

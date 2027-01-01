@@ -23,6 +23,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get duplicateDropTitle => '同名のDropがあります。';
 
   @override
+  String get reservedDropName => '「fogdrop-」で始まる名前は Fogdrop が使うので、付けられません。';
+
+  @override
   String get appTitle => 'FogDrop';
 
   @override

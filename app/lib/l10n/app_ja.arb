@@ -3,6 +3,7 @@
   "createDropWithTitle": "「{title}」を作成",
   "openExistingDrop": "既存のDropを開く",
   "duplicateDropTitle": "同名のDropがあります。",
+  "reservedDropName": "「fogdrop-」で始まる名前は Fogdrop が使うので、付けられません。",
   "@@locale": "ja",
   "appTitle": "FogDrop",
   "fogsTab": "Fog",

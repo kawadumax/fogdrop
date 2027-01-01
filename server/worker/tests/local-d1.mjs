@@ -324,6 +324,15 @@ test('Fog and Drop HTTP against real local Wrangler/D1', { timeout: 420_000 }, a
     payload: { content: { title: 'case NAME', body: 'Same name, new case', tags: [] } },
   })).status, 200);
 
+  // Names starting with fogdrop- are kept for the Drops Fogdrop makes itself.
+  await error(await named('fogdrop-conflict'), 422, 'reserved_drop_name');
+  await error(await named('#Fogdrop-Restored'), 422, 'reserved_drop_name');
+  assert.equal((await named('fogdrop notes')).status, 201);
+  await error(await drop('/' + wideId, {
+    method: 'PATCH', headers: { 'If-Match': '"1"' },
+    payload: { content: { title: 'Ｃａｓｅ Name', body: '', tags: [], aliases: ['fogdrop-x'] } },
+  }), 422, 'reserved_drop_name');
+
   // Aliases are other names of a Drop (#181): one namespace with titles.
   const aliased = (content, id = randomUUID()) =>
     drop('', { method: 'POST', payload: { id, content: { body: '', tags: [], ...content } } });

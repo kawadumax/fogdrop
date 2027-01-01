@@ -22,6 +22,16 @@ pub(crate) fn name_key(name: &str) -> String {
     name.strip_prefix('#').unwrap_or(name).to_lowercase()
 }
 
+/// The start of the names Fogdrop keeps for the Drops it makes itself, such
+/// as `fogdrop-conflict` for what a backup import could not merge. Compared
+/// as a name key, so `#Fogdrop-Conflict` is reserved too.
+pub(crate) const RESERVED_PREFIX: &str = "fogdrop-";
+
+/// Whether the name key [key] is reserved for Fogdrop.
+pub(crate) fn is_reserved(key: &str) -> bool {
+    key.starts_with(RESERVED_PREFIX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -39,6 +49,14 @@ mod tests {
         for case in cases {
             assert_eq!(name_key(&case.name), case.key, "{:?}", case.name);
         }
+    }
+
+    #[test]
+    fn reserved_names_ignore_case_and_hash() {
+        assert!(is_reserved(&name_key("#Fogdrop-Conflict")));
+        assert!(is_reserved(&name_key(" fogdrop-restored")));
+        assert!(!is_reserved(&name_key("fogdrop")));
+        assert!(!is_reserved(&name_key("my-fogdrop-notes")));
     }
 
     #[test]

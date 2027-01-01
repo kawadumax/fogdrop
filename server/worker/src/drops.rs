@@ -3,7 +3,7 @@ use super::{
     json_response, no_content, page_parameters, parse_revision, read_json, time, unsupported,
     valid_id,
 };
-use crate::drop_names::name_key;
+use crate::drop_names::{is_reserved, name_key};
 use serde::{Deserialize, Serialize};
 use worker::wasm_bindgen::{JsCast, JsValue};
 use worker::*;
@@ -21,6 +21,11 @@ const DUPLICATE_TITLE: ApiError = ApiError(
     409,
     "duplicate_drop_title",
     "A live Drop with this title already exists",
+);
+const RESERVED_NAME: ApiError = ApiError(
+    422,
+    "reserved_drop_name",
+    "Drop names starting with fogdrop- are kept for Fogdrop",
 );
 // Match the editor's edge-whitespace trimming without folding case or width.
 const TITLE_WS: &str = "char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279)";
@@ -253,9 +258,12 @@ impl NamedDrop {
 /// different name. A name the Drop already has is never refused, so a pair
 /// stored before this rule can still be edited. The insert and update still
 /// refuse an exact title match on their own, atomically.
-async fn name_taken(db: &D1Database, owner: &str, id: &str, names: &[&str]) -> ApiResult<bool> {
+///
+/// A name new to the Drop is also refused when it is reserved for Fogdrop
+/// itself (see [is_reserved]).
+async fn check_names(db: &D1Database, owner: &str, id: &str, names: &[&str]) -> ApiResult<()> {
     if names.is_empty() {
-        return Ok(false);
+        return Ok(());
     }
     let rows = db
         .prepare(
@@ -276,10 +284,18 @@ async fn name_taken(db: &D1Database, owner: &str, id: &str, names: &[&str]) -> A
         .filter(|row| row.id != id)
         .flat_map(NamedDrop::keys)
         .collect();
-    Ok(names
+    let new_keys: Vec<String> = names
         .iter()
         .map(|name| name_key(name))
-        .any(|key| !own.contains(&key) && others.contains(&key)))
+        .filter(|key| !own.contains(key))
+        .collect();
+    if new_keys.iter().any(|key| others.contains(key)) {
+        return Err(DUPLICATE_TITLE);
+    }
+    if new_keys.iter().any(|key| is_reserved(key)) {
+        return Err(RESERVED_NAME);
+    }
+    Ok(())
 }
 
 /// The names a write gives the Drop: its title and the aliases it sends.
@@ -312,9 +328,7 @@ async fn create(db: &D1Database, owner: &str, req: &mut Request) -> ApiResult<Re
     if data.content.title.is_none() {
         return Err(ApiError(422, "invalid_title", "A new Drop needs a title"));
     }
-    if name_taken(db, owner, &data.id, &written_names(&data.content)).await? {
-        return Err(DUPLICATE_TITLE);
-    }
+    check_names(db, owner, &data.id, &written_names(&data.content)).await?;
     let aliases = aliases_json(&data.content)?.unwrap_or_else(|| "[]".to_owned());
     let digest = fingerprint(&serde_json::to_string(&data.content).map_err(|_| internal())?);
     let tags = serde_json::to_string(&data.content.tags).map_err(|_| internal())?;
@@ -445,9 +459,7 @@ async fn edit(db: &D1Database, owner: &str, id: &str, req: &mut Request) -> ApiR
     {
         return Err(ApiError(422, "invalid_date", "Invalid creation timestamp"));
     }
-    if name_taken(db, owner, id, &written_names(&data.content)).await? {
-        return Err(DUPLICATE_TITLE);
-    }
+    check_names(db, owner, id, &written_names(&data.content)).await?;
     let aliases = aliases_json(&data.content)?;
     let tags = serde_json::to_string(&data.content.tags).map_err(|_| internal())?;
     let row = db

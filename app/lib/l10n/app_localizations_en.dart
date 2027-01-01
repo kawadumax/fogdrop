@@ -23,6 +23,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get duplicateDropTitle => 'A Drop with this title already exists.';
 
   @override
+  String get reservedDropName =>
+      'Names starting with \"fogdrop-\" are kept for Fogdrop.';
+
+  @override
   String get appTitle => 'FogDrop';
 
   @override
