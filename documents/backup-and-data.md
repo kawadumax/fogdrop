@@ -116,7 +116,7 @@ To remove everything, delete the Worker, the D1 database and the R2 bucket in th
 
 ## Current limits
 
-- The ZIP from the Web app can't be loaded back into a server yet. The local check tool (`npm run backup:restore`) also doesn't accept ZIPs made by the current app yet, and it doesn't bring back Drop aliases.
+- The ZIP from the Web app can't be loaded back into a server yet.
 - Only Fogs are written out as Markdown. Drops are in `backup.json` only.
 - The ZIP can be at most 64 MB, and only the Web app can make one.
 - There is no Fogdrop command that copies the R2 images. Use the ZIP, or a tool for R2's S3-compatible API.
