@@ -172,6 +172,44 @@ test('import checks state, writes only what it expects and keeps images', async 
   assert.equal(reserved.status, 422);
   assert.equal((await reserved.json()).error.code, 'reserved_drop_name');
 
+  // Archived Mastodon posts come back with their saved thumbnails, paused.
+  const social = 'https://social.example.org';
+  const nonce = 'A'.repeat(21) + 'w';
+  const thumb = (path, bytes) => req('/api/v1/import/images/mastodon/' + path + '?origin=' + encodeURIComponent(social), {
+    method: 'PUT', headers: { ...headers, 'Content-Type': 'image/png' }, body: bytes,
+  });
+  const post = {
+    id: '101', created_at: '2026-12-05T10:00:00Z', content: '<p>Followers only</p>', visibility: 'private',
+    sensitive: false, spoiler_text: '', url: social + '/@owner/101', has_attachment: true,
+    image_refs: [{ id: '7', alt: 'a thumbnail', mime: 'image/png', nonce }],
+  };
+  const archived = { op: 'mastodon_post', origin: social, account_id: '20', post_id: '101', post };
+  const gone = { op: 'mastodon_post', origin: social, account_id: '20', post_id: '102', post: null };
+  const settings = { op: 'mastodon_settings', origin: social, account_id: '20', username: 'owner', activated_ms: 5 };
+  assert.deepEqual(await apply(archived), ['image_missing']);
+  assert.equal((await thumb('20/101/7/short', png)).status, 404);
+  assert.equal((await thumb('20/101/7/' + nonce, png)).status, 204);
+  assert.deepEqual(await apply(archived, gone, settings), ['written', 'written', 'written']);
+  assert.deepEqual(await apply(archived, gone, settings), ['kept', 'kept', 'kept']);
+  const known = await check({ mastodon: [
+    { origin: social, account_id: '20', post_id: '101' }, { origin: social, account_id: '20', post_id: '999' },
+  ] });
+  assert.deepEqual(known.mastodon, [{ origin: social, account_id: '20', post_id: '101' }]);
+  assert.equal((await db.prepare('SELECT enabled FROM mastodon_archive_settings').first()).enabled, 0);
+  const exportHeaders = { Cookie: cookie, 'X-Fogdrop-Export': '1' };
+  const exportedPosts = await (await req('/api/v1/export/mastodon_archive', { headers: exportHeaders })).json();
+  const exportedPost = exportedPosts.items.find(row => row.post_id === '101').post;
+  assert.deepEqual(exportedPost.image_refs, [{ id: '7', alt: 'a thumbnail' }]);
+  const thumbnail = await req('/api/v1/export/mastodon-image?' + new URLSearchParams({
+    origin: social, account: '20', post: '101', image: '7',
+  }), { headers: exportHeaders });
+  assert.equal(thumbnail.status, 200);
+  assert.deepEqual(Buffer.from(await thumbnail.arrayBuffer()), png);
+  const badPost = await req('/api/v1/import/apply', {
+    method: 'POST', headers, body: JSON.stringify({ ops: [{ ...archived, post: { ...post, visibility: 'direct' } }] }),
+  });
+  assert.equal(badPost.status, 422);
+
   // Daily Notes, activity and source entries never replace what is there.
   const event = randomUUID();
   const daily = { op: 'daily_note', local_date: '2026-12-05', drop_id: tea };

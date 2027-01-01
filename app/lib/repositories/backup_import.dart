@@ -113,6 +113,21 @@ class BackupArchive {
     }
     return bytes;
   }
+
+  /// The bytes of the saved thumbnail [image] of the [index]th archived
+  /// Mastodon post, checked against its SHA-256.
+  Uint8List mastodonImage(int index, Map<String, dynamic> image) {
+    final extension = switch (image['mime']) {
+      'image/png' => 'png',
+      'image/jpeg' => 'jpg',
+      _ => throw const BackupImportException('bad_image'),
+    };
+    final bytes = _files['images/mastodon/$index/${image['id']}.$extension'];
+    if (bytes == null || sha256.convert(bytes).toString() != image['sha256']) {
+      throw const BackupImportException('bad_image');
+    }
+    return bytes;
+  }
 }
 
 /// How the server holds an item, from `POST /api/v1/import/check`.
@@ -131,15 +146,43 @@ class ServerState {
     Map<String, ServerItem>? fogs,
     Map<String, ServerItem>? drops,
     Map<String, String?>? names,
+    Set<String>? mastodon,
   }) : fogs = fogs ?? {},
        drops = drops ?? {},
-       names = names ?? {};
+       names = names ?? {},
+       mastodon = mastodon ?? {};
 
   final Map<String, ServerItem> fogs;
   final Map<String, ServerItem> drops;
 
   /// Drop name key → the live Drop that owns it, or null.
   final Map<String, String?> names;
+
+  /// The archived Mastodon posts the server already has, by [mastodonKey].
+  final Set<String> mastodon;
+}
+
+String mastodonKey(Object? origin, Object? account, Object? post) =>
+    '$origin\u0000$account\u0000$post';
+
+/// A saved thumbnail of an archived Mastodon post, to upload before the post.
+class MastodonUpload {
+  const MastodonUpload({
+    required this.index,
+    required this.origin,
+    required this.account,
+    required this.post,
+    required this.image,
+    required this.nonce,
+  });
+
+  /// The post's place in the ZIP's list, which names its image folder.
+  final int index;
+  final String origin;
+  final String account;
+  final String post;
+  final Map<String, dynamic> image;
+  final String nonce;
 }
 
 /// Counts that do not depend on the options, for the preview.
@@ -171,6 +214,7 @@ class ImportPlan {
   ImportPlan(this.summary);
   final ImportSummary summary;
   final List<ImageUpload> images = [];
+  final List<MastodonUpload> mastodonImages = [];
 
   /// Writes for `POST /api/v1/import/apply`, in the order they must run:
   /// Drops before what refers to them.
@@ -457,6 +501,75 @@ ImportPlan planImport(
       'occurred_at_ms': row['occurred_at_ms'],
     });
   }
+  // Archived Mastodon posts the server doesn't have; it keeps its own.
+  final posts = archive.section('mastodon_archive');
+  for (var index = 0; index < posts.length; index++) {
+    final row = posts[index];
+    final origin = row['origin'] as String;
+    final account = row['account_id'] as String;
+    final postId = row['post_id'] as String;
+    if (state.mastodon.contains(mastodonKey(origin, account, postId))) {
+      summary.identical++;
+      continue;
+    }
+    summary.fresh++;
+    final post = row['post'] as Map<String, dynamic>?;
+    Map<String, Object?>? sent;
+    if (post != null) {
+      final refs = <Map<String, Object?>>[];
+      for (final image
+          in (post['image_refs'] as List? ?? const [])
+              .cast<Map<String, dynamic>>()) {
+        final nonce = _nonce(origin, account, postId, image);
+        plan.mastodonImages.add(
+          MastodonUpload(
+            index: index,
+            origin: origin,
+            account: account,
+            post: postId,
+            image: image,
+            nonce: nonce,
+          ),
+        );
+        refs.add({
+          'id': image['id'],
+          'alt': image['alt'],
+          'mime': image['mime'],
+          'nonce': nonce,
+        });
+      }
+      sent = {
+        for (final key in const [
+          'id',
+          'created_at',
+          'content',
+          'visibility',
+          'sensitive',
+          'spoiler_text',
+          'url',
+          'has_attachment',
+        ])
+          key: post[key],
+        'image_refs': refs,
+      };
+    }
+    plan.ops.add({
+      'op': 'mastodon_post',
+      'origin': origin,
+      'account_id': account,
+      'post_id': postId,
+      'post': sent,
+    });
+  }
+  for (final row in archive.section('mastodon_archive_settings')) {
+    plan.ops.add({
+      'op': 'mastodon_settings',
+      'origin': row['origin'],
+      'account_id': row['account_id'],
+      'username': row['username'],
+      'activated_ms': row['activated_ms'],
+    });
+  }
   for (final row in archive.section('source_entries')) {
     plan.ops.add({
       'op': 'source_entry',
@@ -469,6 +582,23 @@ ImportPlan planImport(
     });
   }
   return plan;
+}
+
+/// The R2 nonce of a saved thumbnail: from the post and the image's bytes,
+/// so the same ZIP uploads it to the same place every time. 22 characters
+/// of base64url, as the archive keeps them.
+String _nonce(
+  String origin,
+  String account,
+  String post,
+  Map<String, dynamic> image,
+) {
+  final digest = sha256.convert(
+    utf8.encode(
+      '$origin\u0000$account\u0000$post\u0000${image['id']}\u0000${image['sha256']}',
+    ),
+  );
+  return base64Url.encode(digest.bytes.take(16).toList()).replaceAll('=', '');
 }
 
 String _imageIds(List<Map<String, dynamic>> images) =>

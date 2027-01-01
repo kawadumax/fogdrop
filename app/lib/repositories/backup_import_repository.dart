@@ -42,7 +42,7 @@ class BackupImportRepository {
       if (title is String) names.add(title);
       names.addAll((row['aliases'] as List? ?? const []).cast<String>());
     }
-    Future<void> ask(String key, Iterable<String> values) async {
+    Future<void> ask(String key, Iterable<Object> values) async {
       final list = values.toList();
       for (var start = 0; start < list.length; start += _chunk) {
         final part = list.sublist(
@@ -61,12 +61,27 @@ class BackupImportRepository {
             in (data['names'] as List).cast<Map<String, dynamic>>()) {
           state.names[row['key'] as String] = row['drop_id'] as String?;
         }
+        for (final row
+            in (data['mastodon'] as List? ?? const [])
+                .cast<Map<String, dynamic>>()) {
+          state.mastodon.add(
+            mastodonKey(row['origin'], row['account_id'], row['post_id']),
+          );
+        }
       }
     }
 
     await ask('fogs', fogIds);
     await ask('drops', dropIds);
     await ask('names', names);
+    await ask('mastodon', [
+      for (final row in archive.section('mastodon_archive'))
+        {
+          'origin': row['origin'],
+          'account_id': row['account_id'],
+          'post_id': row['post_id'],
+        },
+    ]);
     // Drops that share a name with a ZIP Drop: their state decides a match.
     final owners = state.names.values
         .whereType<String>()
@@ -83,7 +98,8 @@ class BackupImportRepository {
     ImportPlan plan, {
     void Function(double)? progress,
   }) async {
-    final steps = plan.images.length + plan.ops.length;
+    final steps =
+        plan.images.length + plan.mastodonImages.length + plan.ops.length;
     var done = 0;
     void step(int count) {
       done += count;
@@ -109,6 +125,28 @@ class BackupImportRepository {
           'Content-Type': upload.image['mime'] as String,
         },
         body: bytes,
+      );
+      if (response.statusCode != 204) {
+        throw BackupImportException('image_${response.statusCode}');
+      }
+      step(1);
+    }
+
+    for (final upload in plan.mastodonImages) {
+      final response = await _client.put(
+        _origin.resolveUri(
+          Uri(
+            path:
+                '/api/v1/import/images/mastodon/${upload.account}/'
+                '${upload.post}/${upload.image['id']}/${upload.nonce}',
+            queryParameters: {'origin': upload.origin},
+          ),
+        ),
+        headers: {
+          'X-Fogdrop-Import': '1',
+          'Content-Type': upload.image['mime'] as String,
+        },
+        body: archive.mastodonImage(upload.index, upload.image),
       );
       if (response.statusCode != 204) {
         throw BackupImportException('image_${response.statusCode}');
