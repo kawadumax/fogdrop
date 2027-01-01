@@ -30,7 +30,9 @@ npm run backup:restore -- restore /private/backup.zip --new-local-state /private
 ```
 
 Dry-run checks the version, records, relationships and image checksums
-without opening a DB or creating files. A real restore refuses any existing
+without opening a DB or creating files. The Markdown copies in `markdown/` are
+skipped; the restore reads `backup.json` and `images/`, and builds the local
+database with every migration in `migrations/`. A real restore refuses any existing
 target directory, writes local D1/R2 only, and emits a
 `FOGDROP-RESTORE-COMPLETE.json` marker only after it finishes. Do not use a
 directory from a failed restore. No cloud credentials or network destination

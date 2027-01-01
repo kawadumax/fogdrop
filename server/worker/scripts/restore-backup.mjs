@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
@@ -13,11 +13,13 @@ const sections = [
   'fogs', 'drops', 'daily_notes', 'drop_activity', 'source_entries',
   'mastodon_archive', 'mastodon_archive_settings',
 ];
-const migrations = [
-  '0001_fogs.sql', '0002_drops.sql', '0003_source_entries.sql', '0004_daily_notes.sql',
-  '0005_drop_activity.sql', '0006_mastodon_oauth_sessions.sql', '0007_fog_images.sql',
-  '0008_mastodon_archive.sql',
-];
+const maxAliases = 16;
+// The characters trimmed from both ends of a Drop name (src/drop_names.rs).
+const edgeWhitespace = new Set([
+  '\u0009','\u000a','\u000b','\u000c','\u000d',' ','\u0085','\u00a0','\u1680','\u2000',
+  '\u2001','\u2002','\u2003','\u2004','\u2005','\u2006','\u2007','\u2008','\u2009',
+  '\u200a','\u2028','\u2029','\u202f','\u205f','\u3000','\ufeff',
+]);
 const hash = value => createHash('sha256').update(value).digest('hex');
 const json = JSON.stringify;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[47][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -25,6 +27,31 @@ const numeric = /^[0-9]{1,32}$/;
 const date = /^\d{4}-\d{2}-\d{2}$/;
 const hashPattern = /^[0-9a-f]{64}$/;
 const decoder = new TextDecoder('utf-8', {fatal:true});
+const markdownPath = /^markdown\/fogs\/(\d{4}-\d{2}-\d{2}|undated)-[a-f0-9-]{36}\.md$/;
+
+/** The form two Drop names are compared in: the same rule as src/drop_names.rs. */
+export function nameKey(name) {
+  const chars = [...name];
+  let start = 0;
+  let end = chars.length;
+  while (start < end && edgeWhitespace.has(chars[start])) start++;
+  while (end > start && edgeWhitespace.has(chars[end-1])) end--;
+  const trimmed = chars.slice(start,end).join('');
+  return (trimmed.startsWith('#') ? trimmed.slice(1) : trimmed).toLowerCase();
+}
+
+/** Every migration in the folder, in the order Wrangler applies them. */
+export async function migrationNames(dir = join(workerDir,'migrations')) {
+  return (await readdir(dir)).filter(name => /^\d{4}_[a-z0-9_]+\.sql$/.test(name)).sort();
+}
+
+/** One migration as a single line for D1 exec, which runs a statement per line. */
+export function migrationLine(sql) {
+  const line = sql.replace(/^\s*--[^\n]*$/gm,'').replace(/\s+/g,' ').trim();
+  // A comment after code would swallow the rest of the joined line.
+  invalid(!line.includes('--'), 'A migration has a comment after code on the same line.');
+  return line;
+}
 const invalid = (condition, message) => { if (!condition) throw new Error(message); };
 function str(value, max, pattern = undefined) {
   invalid(typeof value === 'string' && Buffer.byteLength(value) <= max
@@ -62,6 +89,7 @@ function day(value) {
 }
 function pathOk(name) {
   return name === 'backup.json'
+    || markdownPath.test(name)
     || /^images\/fog\/[a-f0-9-]{36}\/[a-f0-9]{64}\.(jpg|png)$/.test(name)
     || /^images\/mastodon\/[0-9]+\/[0-9]{1,32}\.(jpg|png)$/.test(name);
 }
@@ -88,7 +116,7 @@ function inspectZip(bytes) {
 
 const statements = {
   fogs: 'INSERT INTO fogs(owner_id,id,body,create_hash,created_at_ms,updated_at_ms,revision,images_json) VALUES (?,?,?,?,?,?,?,?)',
-  drops: 'INSERT INTO drops(owner_id,id,title,body,tags_json,is_bookmarked,create_hash,created_at_ms,updated_at_ms,revision) VALUES (?,?,?,?,?,?,?,?,?,?)',
+  drops: 'INSERT INTO drops(owner_id,id,title,body,tags_json,is_bookmarked,create_hash,created_at_ms,updated_at_ms,revision,aliases_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
   daily_notes: 'INSERT INTO daily_notes(owner_id,local_date,drop_id) VALUES (?,?,?)',
   drop_activity: 'INSERT INTO drop_activity(owner_id,event_id,drop_id,kind,occurred_at_ms) VALUES (?,?,?,?,?)',
   source_entries: 'INSERT INTO source_entries(owner_id,source_id,external_id,day,payload_version,payload,updated_at_ms) VALUES (?,?,?,?,?,?,?)',
@@ -98,7 +126,8 @@ const statements = {
 
 function planBackup(bytes, owner) {
   const {files, manifest} = inspectZip(bytes);
-  const used = new Set(['backup.json']);
+  // The Markdown copies are for reading without Fogdrop; backup.json holds the data.
+  const used = new Set(['backup.json', ...Object.keys(files).filter(name => markdownPath.test(name))]);
   const records = [];
   const images = [];
   const seen = new Map();
@@ -155,11 +184,24 @@ function planBackup(bytes, owner) {
     const title = row.title === null ? null : str(row.title,512);
     const body = str(row.body,16384);
     const tags = list(row.tags,128).map(t=>str(t,512));
+    // Backups made before Drop aliases have no aliases field.
+    const aliases = row.aliases === undefined ? [] : list(row.aliases,maxAliases).map(alias => {
+      invalid(!str(alias,512).includes('\0'),'Invalid Drop alias.');
+      return alias.trim();
+    });
+    const names = (title === null ? [] : [nameKey(title)]);
+    for (const alias of aliases) {
+      const key = nameKey(alias);
+      invalid(key !== '' && !names.includes(key),'Invalid Drop alias.');
+      names.push(key);
+    }
     const bookmarked = int(row.is_bookmarked,0,1);
     const created = int(row.created_at_ms,0,maxDate);
-    add('drops',id,id,title,body,json(tags),bookmarked,
-      hash(json({title,body,tags,is_bookmarked:bookmarked===1})),
-      created,int(row.updated_at_ms,created,maxDate),int(row.revision,1));
+    const content = aliases.length
+      ? {title,body,tags,aliases,is_bookmarked:bookmarked===1}
+      : {title,body,tags,is_bookmarked:bookmarked===1};
+    add('drops',id,id,title,body,json(tags),bookmarked,hash(json(content)),
+      created,int(row.updated_at_ms,created,maxDate),int(row.revision,1),json(aliases));
     dropIds.add(id);
   }
   const perDrop = new Set();
@@ -259,10 +301,9 @@ export async function restoreBackup(zip, {state, dryRun = false, mode = 'local'}
     try {
       const db = await mf.getD1Database('DB');
       await db.exec("CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);");
-      for (const name of migrations) {
+      for (const name of await migrationNames()) {
         const sql = await readFile(join(workerDir,'migrations',name),'utf8');
-        // D1 exec accepts one migration line. Remove only standalone SQL comments.
-        await db.exec(sql.replace(/^\s*--[^\n]*$/gm,'').replace(/\s+/g,' ').trim());
+        await db.exec(migrationLine(sql));
         await db.prepare('INSERT INTO d1_migrations(name) VALUES (?)').bind(name).run();
       }
       const r2 = await mf.getR2Bucket('IMAGES');
