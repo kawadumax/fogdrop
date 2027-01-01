@@ -130,8 +130,8 @@ class _BackupImportTileState extends ConsumerState<BackupImportTile> {
               children: [
                 Text(
                   _text(
-                    '新しいもの ${summary.fresh} 件・同じもの ${summary.identical} 件・食い違うもの ${summary.conflicts} 件・このサーバーで削除済みのもの ${summary.deleted} 件',
-                    '${summary.fresh} new, ${summary.identical} the same, ${summary.conflicts} different, ${summary.deleted} deleted on this server',
+                    '新しいもの ${summary.fresh} 件・同じもの ${summary.identical} 件・競合 ${summary.conflicts} 件・このサーバーで削除済みのもの ${summary.deleted} 件',
+                    '${summary.fresh} new, ${summary.identical} the same, ${summary.conflicts} conflicts, ${summary.deleted} deleted on this server',
                   ),
                 ),
                 const SizedBox(height: AppSpace.sm),
@@ -143,9 +143,7 @@ class _BackupImportTileState extends ConsumerState<BackupImportTile> {
                 ),
                 if (summary.conflicts > 0) ...[
                   const SizedBox(height: AppSpace.md),
-                  Text(
-                    _text('食い違うものは、どちらを残しますか', 'For items that differ, keep'),
-                  ),
+                  Text(_text('競合したものは、どちらを残しますか', 'For conflicts, keep')),
                   const SizedBox(height: AppSpace.sm),
                   SegmentedButton<ConflictRule>(
                     segments: [

@@ -142,7 +142,14 @@ void main() {
   test('new, identical and deleted items', () {
     final archive = BackupArchive.read(
       zip(
-        fogs: [fogRow(fog, 'new'), fogRow(other, 'same')],
+        fogs: [
+          {
+            ...fogRow(fog, 'new'),
+            'source_id': 'daily-summary',
+            'source_ref': '2026-12-05',
+          },
+          fogRow(other, 'same'),
+        ],
         drops: [dropRow(drop, 'Daily', 'body')],
       ),
     );
@@ -152,6 +159,8 @@ void main() {
       names: {'daily': null},
     );
     final skipped = plan(archive, state);
+    expect(skipped.ops.single['source_id'], 'daily-summary');
+    expect(skipped.ops.single['source_ref'], '2026-12-05');
     expect(skipped.summary.fresh, 1);
     expect(skipped.summary.identical, 1);
     expect(skipped.summary.deleted, 1);
