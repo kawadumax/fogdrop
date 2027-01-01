@@ -8,16 +8,27 @@ Mastodon application and data key for preview and production.
 The Worker holds the connection, so every client (Web and the Android app)
 shows the same Mastodon posts after one sign-in.
 
-1. Register a Mastodon app with only **read:accounts** and **read:statuses** (do
-   not select general read, write, follow, or push). Register the exact HTTPS
-   callback `https://<fogdrop-host>/api/v1/mastodon/oauth/callback`.
-2. The Fogdrop Worker must run in `FOGDROP_AUTH_MODE=session` or `access`, with the same
-   `FOGDROP_ORIGIN` as the callback, and a private D1 binding `DB`. Apply
-   `0006_mastodon_oauth_sessions.sql` before enabling the feature; if another
-   migration took that number, resolve the ordering with the release pipeline.
+1. The Fogdrop Worker must run in `FOGDROP_AUTH_MODE=session` or `access`, with
+   the `FOGDROP_ORIGIN` that the callback
+   `https://<fogdrop-host>/api/v1/mastodon/oauth/callback` uses, and a private
+   D1 binding `DB`. Apply the migrations `0006_mastodon_oauth_sessions.sql`,
+   `0008_mastodon_archive.sql` and `0025_mastodon_apps.sql` before enabling the
+   feature.
+2. The OAuth application. By default nothing is needed: when the first
+   sign-in starts, the Worker registers an app on the instance with
+   `POST /api/v1/apps` (name Fogdrop, the exact callback above, scopes
+   **read:accounts read:statuses** only) and keeps it in D1
+   (`mastodon_apps`, one per Mastodon origin and callback; the client secret is
+   sealed with `FOGDROP_DATA_KEY`). Reading the status never registers one, and
+   a failed registration keeps nothing. A new `FOGDROP_ORIGIN` registers a new
+   app; a row that can't be unsealed (the data key changed) is replaced at the
+   next sign-in. To use an app you registered yourself, with the same callback
+   and only those two scopes, set the Worker secrets
+   `FOGDROP_MASTODON_CLIENT_ID` and `FOGDROP_MASTODON_CLIENT_SECRET` (both or
+   neither); they take precedence and nothing is registered. Changing the app
+   means connecting again.
 3. Set Worker var `FOGDROP_MASTODON_ORIGIN` to the exact Mastodon public HTTPS
-   API origin. Set the Worker secrets `FOGDROP_MASTODON_CLIENT_ID` and
-   `FOGDROP_MASTODON_CLIENT_SECRET` from the Mastodon application and
+   API origin. Set the Worker secret
    `FOGDROP_DATA_KEY` to a 32-byte random key in unpadded base64url
    (generate locally with
    `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).

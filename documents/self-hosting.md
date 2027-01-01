@@ -166,9 +166,19 @@ When the Android app checks for an update from its settings, it first asks the c
 
 `latest.json` looks like `{"package":"…","version_code":2011,"version_name":"2011","sha256":"<64 lowercase hex digits>","size":<bytes>}`. Upload the APK first and write `latest.json` last. The app checks the SHA-256 and the size before it opens Android's install screen.
 
+## Connect Mastodon (optional)
+
+Fogdrop can show and save your own posts from one Mastodon instance. You don't need to register an app on Mastodon: the first time you connect, the Worker registers one on the instance (`POST /api/v1/apps`, with only the scopes `read:accounts read:statuses`) and keeps it in D1.
+
+1. Apply the migrations (step 4, or `npm run setup` with the bundle). The app is kept in the table from `0025_mastodon_apps.sql`.
+2. In the dashboard, under the Worker's "Settings → Variables and Secrets", add the variable `FOGDROP_MASTODON_ORIGIN`, such as `https://mastodon.social` (`https://` and the host only), and the secret `FOGDROP_DATA_KEY`, 32 random bytes in unpadded base64url. You can make one with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. Type it on that screen, and keep a copy somewhere safe: without the same key, Fogdrop can't read the Mastodon connection and you connect again.
+3. In Fogdrop, open Settings → Official Plugins → Mastodon and choose **Connect**.
+
+If you'd rather register the app yourself, set the secrets `FOGDROP_MASTODON_CLIENT_ID` and `FOGDROP_MASTODON_CLIENT_SECRET`. The Worker then uses them and registers nothing. The details are in [app/docs/mastodon-oauth.md](../app/docs/mastodon-oauth.md).
+
 ## Settings you can skip
 
-- Mastodon is optional. Add the `FOGDROP_MASTODON_*` variables and secrets only if you use it.
+- Mastodon is optional (see "Connect Mastodon" above).
 - `FOGDROP_LOCAL` and `FOGDROP_LOCAL_TOKEN` are for local development. Never put them on a deployed Worker.
 - `FOGDROP_OWNER_PASSWORD_HASH` is the secret from the older setup. New installs don't use it. On a Worker that already has it, the first sign-in moves the value into D1, and the secret isn't read after that.
 

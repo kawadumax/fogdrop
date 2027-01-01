@@ -1,4 +1,8 @@
 //! Confidential OAuth client for an operator-configured Mastodon origin.
+//!
+//! The client is either given as Worker secrets or, when they are not set,
+//! registered on the instance with `POST /api/v1/apps` at the first sign-in
+//! and kept in D1 (`mastodon_apps`).
 use super::{ApiError, ApiResult, StreamExt, URL_SAFE_NO_PAD, json_response, time, unsupported};
 use crate::secret_box::SecretBox;
 use base64::Engine;
@@ -54,12 +58,17 @@ pub(super) fn handles(path: &str) -> bool {
     path == BASE || path.starts_with("/api/v1/mastodon/oauth/")
 }
 
+struct App {
+    client: String,
+    secret: String,
+}
+
 struct Config {
     home: Url,
     media: Option<Url>,
     origin: String,
-    client: String,
-    secret: String,
+    /// `None` until the registered app is read from D1 ([`Config::with_app`]).
+    app: Option<App>,
     seal: SecretBox,
 }
 
@@ -77,12 +86,24 @@ impl Config {
             .ok_or(UNAVAILABLE)?
             .origin()
             .ascii_serialization();
-        let secret_var = |name: &str| -> ApiResult<String> {
-            let value = env.secret(name).map_err(|_| UNAVAILABLE)?.to_string();
+        let secret_var = |name: &str| -> ApiResult<Option<String>> {
+            let Ok(value) = env.secret(name) else {
+                return Ok(None);
+            };
+            let value = value.to_string();
             if !opaque(&value, 512) {
                 return Err(UNAVAILABLE);
             }
-            Ok(value)
+            Ok(Some(value))
+        };
+        // Both or neither: without them the Worker registers its own app.
+        let app = match (
+            secret_var("FOGDROP_MASTODON_CLIENT_ID")?,
+            secret_var("FOGDROP_MASTODON_CLIENT_SECRET")?,
+        ) {
+            (Some(client), Some(secret)) => Some(App { client, secret }),
+            (None, None) => None,
+            _ => return Err(UNAVAILABLE),
         };
         // Without the data key nothing can be kept, so the feature is off.
         let seal = SecretBox::read(env).ok_or(UNAVAILABLE)?;
@@ -98,10 +119,26 @@ impl Config {
             home,
             media,
             origin,
-            client: secret_var("FOGDROP_MASTODON_CLIENT_ID")?,
-            secret: secret_var("FOGDROP_MASTODON_CLIENT_SECRET")?,
+            app,
             seal,
         }))
+    }
+
+    /// Uses the app from the Worker secrets, else the one registered before.
+    /// With `register`, registers one on the instance when there is none.
+    async fn with_app(mut self, db: &D1Database, register: bool) -> ApiResult<Self> {
+        if self.app.is_none() {
+            self.app = registered_app(&self, db, register).await?;
+        }
+        Ok(self)
+    }
+
+    fn app(&self) -> ApiResult<&App> {
+        self.app.as_ref().ok_or(UNAVAILABLE)
+    }
+
+    fn client(&self) -> &str {
+        self.app.as_ref().map_or("", |app| app.client.as_str())
     }
 
     fn remote(&self, path: &str) -> Url {
@@ -120,9 +157,97 @@ impl Config {
             "fogdrop-mastodon-v1\n{purpose}\n{owner}\n{}\n{}\n{}",
             self.origin,
             self.home.origin().ascii_serialization(),
-            self.client
+            self.client()
         )
     }
+
+    fn app_binding(&self, client: &str) -> String {
+        format!(
+            "fogdrop-mastodon-app-v1\n{}\n{}\n{client}",
+            self.origin,
+            self.home.origin().ascii_serialization(),
+        )
+    }
+}
+
+#[derive(Deserialize)]
+struct AppRow {
+    client_id: String,
+    sealed_secret: String,
+}
+
+#[derive(Deserialize)]
+struct Registered {
+    client_id: String,
+    client_secret: String,
+}
+
+const APP_NAME: &str = "Fogdrop";
+
+/// The app registered for this instance and callback, if it can be read.
+async fn stored_app(config: &Config, db: &D1Database) -> ApiResult<Option<App>> {
+    let row = db.prepare("SELECT client_id, sealed_secret FROM mastodon_apps WHERE origin = ?1 AND redirect_uri = ?2")
+        .bind(&[config.home.origin().ascii_serialization().into(), config.redirect_uri().into()])?
+        .first::<AppRow>(None).await?;
+    let Some(row) = row else { return Ok(None) };
+    // A row sealed with another data key cannot be used; it is replaced.
+    let secret = config
+        .seal
+        .open(&config.app_binding(&row.client_id), &row.sealed_secret)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|bytes| String::from_utf8(bytes).ok());
+    Ok(secret.map(|secret| App {
+        client: row.client_id,
+        secret,
+    }))
+}
+
+/// Registers Fogdrop on the instance (`POST /api/v1/apps`) with only the
+/// callback and scopes it uses, and keeps the client in D1.
+async fn registered_app(
+    config: &Config,
+    db: &D1Database,
+    register: bool,
+) -> ApiResult<Option<App>> {
+    if let Some(app) = stored_app(config, db).await? {
+        return Ok(Some(app));
+    }
+    if !register {
+        return Ok(None);
+    }
+    let redirect = config.redirect_uri();
+    let app: Registered = fetch_json(
+        config.remote("/api/v1/apps"),
+        None,
+        Some(&[
+            ("client_name", APP_NAME),
+            ("redirect_uris", &redirect),
+            ("scopes", SCOPE),
+        ]),
+    )
+    .await?;
+    if !opaque(&app.client_id, 512) || !opaque(&app.client_secret, 512) {
+        return Err(UPSTREAM);
+    }
+    let sealed = config
+        .seal
+        .seal(
+            &config.app_binding(&app.client_id),
+            app.client_secret.as_bytes(),
+        )
+        .await?;
+    let origin = config.home.origin().ascii_serialization();
+    db.batch(vec![
+        // Only an unreadable row can be here; a readable one was used above.
+        db.prepare("DELETE FROM mastodon_apps WHERE origin = ?1 AND redirect_uri = ?2 AND created_ms < ?3")
+            .bind(&[origin.as_str().into(), redirect.as_str().into(), time().into()])?,
+        db.prepare("INSERT INTO mastodon_apps (origin, redirect_uri, client_id, sealed_secret, created_ms) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(origin, redirect_uri) DO NOTHING")
+            .bind(&[origin.as_str().into(), redirect.as_str().into(), app.client_id.as_str().into(), sealed.into(), time().into()])?,
+    ]).await?;
+    // Two sign-ins started at once keep whichever app was saved first.
+    stored_app(config, db).await?.ok_or(INTERNAL).map(Some)
 }
 
 fn origin_url(input: &str) -> Option<Url> {
@@ -366,7 +491,7 @@ async fn start(
     let mut url = config.remote("/oauth/authorize");
     url.query_pairs_mut().extend_pairs([
         ("response_type", "code"),
-        ("client_id", config.client.as_str()),
+        ("client_id", config.app()?.client.as_str()),
         ("redirect_uri", &config.redirect_uri()),
         ("scope", SCOPE),
         ("state", &flow.state),
@@ -434,6 +559,7 @@ pub(super) async fn public_callback(env: &Env, req: &Request) -> ApiResult<Respo
         return Err(FORBIDDEN);
     }
     let db = env.d1("DB")?;
+    let config = config.with_app(&db, false).await?;
     let Ok((code, state)) = callback_params(req) else {
         return app_page(false);
     };
@@ -486,13 +612,14 @@ async fn connect(
 }
 
 async fn exchange(config: &Config, code: &str, flow: &Flow) -> ApiResult<Session> {
+    let app = config.app()?;
     let grant: Grant = fetch_json(
         config.remote("/oauth/token"),
         None,
         Some(&[
             ("grant_type", "authorization_code"),
-            ("client_id", &config.client),
-            ("client_secret", &config.secret),
+            ("client_id", &app.client),
+            ("client_secret", &app.secret),
             ("redirect_uri", &config.redirect_uri()),
             ("code", code),
             ("code_verifier", &flow.verifier),
@@ -1123,7 +1250,7 @@ pub(super) async fn route(
     {
         return Err(FORBIDDEN);
     }
-    oauth_product_route(&config, env, owner, path, req, Some(CONNECTION)).await
+    oauth_product_route(config, env, owner, path, req, Some(CONNECTION)).await
 }
 
 /// Mastodon's redirect is answered without Fogdrop credentials; a paired
@@ -1147,7 +1274,7 @@ pub(super) async fn paired_oauth_route(
     let Some(config) = Config::read(env)? else {
         return Ok(json_response(200, &json!({"available": false}))?);
     };
-    match oauth_product_route(&config, env, owner, path, req, Some(CONNECTION)).await {
+    match oauth_product_route(config, env, owner, path, req, Some(CONNECTION)).await {
         Err(ApiError(401, "mastodon_disconnected", message)) => {
             Err(ApiError(409, "mastodon_disconnected", message))
         }
@@ -1156,7 +1283,7 @@ pub(super) async fn paired_oauth_route(
 }
 
 async fn oauth_product_route(
-    config: &Config,
+    config: Config,
     env: &Env,
     owner: &str,
     path: &str,
@@ -1166,6 +1293,9 @@ async fn oauth_product_route(
     let method = req.method();
     let suffix = path.strip_prefix(BASE).ok_or(INVALID)?;
     let db = env.d1("DB")?;
+    // Only starting a sign-in registers an app; reads never call Mastodon.
+    let register = method == Method::Post && suffix == "/start";
+    let config = &config.with_app(&db, register).await?;
     if suffix == "/archive" || suffix.starts_with("/archive/") {
         return archive_route(config, env, &db, owner, suffix, req, hash).await;
     }
@@ -1233,13 +1363,13 @@ async fn oauth_product_route(
                 .bind(&[owner.into()])?
                 .run()
                 .await?;
-            let revoked = if let Some(connected) = connected {
+            let revoked = if let (Some(connected), Some(app)) = (connected, config.app.as_ref()) {
                 request_remote(
                     config.remote("/oauth/revoke"),
                     None,
                     Some(&[
-                        ("client_id", &config.client),
-                        ("client_secret", &config.secret),
+                        ("client_id", &app.client),
+                        ("client_secret", &app.secret),
                         ("token", &connected.token),
                     ]),
                 )
