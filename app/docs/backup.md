@@ -45,5 +45,6 @@ configured (owner ID `access-owner` instead of `local-owner`); it does not
 provision Access or upload the state. OAuth sessions are never restored.
 Existing Mastodon archive data and validated image bytes are kept, but
 ingestion is paused until explicitly enabled after reconnecting.
-This is an operator tool for empty **local** environments, not a web import
-button or a way to overwrite a live Worker.
+This is an operator tool for empty **local** environments. To merge a ZIP into
+a running server, use **Settings → Data → Import a backup** in the
+Web app instead.
