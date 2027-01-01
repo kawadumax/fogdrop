@@ -672,7 +672,13 @@ class _DropEditorPageState extends ConsumerState<DropEditorPage>
       }
     } catch (error) {
       if (mounted) {
-        if (error is FogApiException &&
+        if (error is FogApiException && error.code == 'reserved_drop_name') {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(AppLocalizations.of(context)!.reservedDropName),
+            ),
+          );
+        } else if (error is FogApiException &&
             (error.code == 'duplicate_drop_title' ||
                 error.code == 'invalid_aliases')) {
           ScaffoldMessenger.of(context).showSnackBar(

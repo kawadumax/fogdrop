@@ -3,6 +3,7 @@
   "createDropWithTitle": "Create “{title}”",
   "openExistingDrop": "Open existing Drop",
   "duplicateDropTitle": "A Drop with this title already exists.",
+  "reservedDropName": "Names starting with \"fogdrop-\" are kept for Fogdrop.",
   "@createDropWithTitle": {"placeholders": {"title": {"type": "String"}}},
   "@@locale": "en",
   "appTitle": "FogDrop",
