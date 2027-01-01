@@ -134,6 +134,25 @@ test('import checks state, writes only what it expects and keeps images', async 
   assert.equal(back.created_at_ms, 1796468400000);
   assert.equal(back.revision, 3);
 
+  // A Fog posted by an outside tool keeps its source; a key another Fog
+  // already has stays with that Fog.
+  const posted = randomUUID();
+  const twin = randomUUID();
+  const sourced = (id) => ({ ...putFog(id, 'daily summary', { state: 'absent' }),
+    source_id: 'daily-summary', source_ref: '2026-12-05' });
+  assert.deepEqual(await apply(sourced(posted), sourced(twin)), ['written', 'written']);
+  const sources = await db.prepare('SELECT id, source_id, source_ref FROM fogs WHERE source_id IS NOT NULL').all();
+  assert.deepEqual(Object.fromEntries(sources.results.map(row => [row.id, row.source_ref])),
+    { [posted]: '2026-12-05', [twin]: null });
+  const exported = await req('/api/v1/export/fogs', { headers: { Cookie: cookie, 'X-Fogdrop-Export': '1' } });
+  const exportedRow = (await exported.json()).items.find(row => row.id === posted);
+  assert.equal(exportedRow.source_id, 'daily-summary');
+  assert.equal(exportedRow.source_ref, '2026-12-05');
+  const badSource = await req('/api/v1/import/apply', {
+    method: 'POST', headers, body: JSON.stringify({ ops: [{ ...sourced(randomUUID()), source_id: 'Not A Slug' }] }),
+  });
+  assert.equal(badSource.status, 422);
+
   // Drops keep one namespace; only Fogdrop's own reserved names are allowed.
   const putDrop = (id, title, expect, aliases = []) => ({
     op: 'put_drop', id, title, body: '', tags: [], aliases, is_bookmarked: false,

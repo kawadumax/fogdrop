@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
+import { migrationLine } from '../scripts/restore-backup.mjs';
 
 const issuer = 'https://fogdrop-test.cloudflareaccess.com';
 const origin = 'https://notes.example.org';
@@ -111,6 +112,8 @@ test('private Worker verifies Access and device assertions', async t => {
   await db.exec(sql.replace(/\s+/g, ' '));
   const imageSql = await readFile(new URL('../migrations/0007_fog_images.sql', import.meta.url), 'utf8');
   await db.exec(imageSql.trim());
+  // The Fog source columns: the export includes them.
+  await db.exec(migrationLine(await readFile(new URL('../migrations/0022_ingest.sql', import.meta.url), 'utf8')));
   const deviceSql = await readFile(new URL('../migrations/0020_native_devices.sql', import.meta.url), 'utf8');
   await db.exec(deviceSql.replace(/\s+/g, ' '));
   const weatherSql = await readFile(new URL('../migrations/0003_source_entries.sql', import.meta.url), 'utf8');

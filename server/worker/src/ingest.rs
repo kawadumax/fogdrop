@@ -29,7 +29,7 @@ const DAILY_LIMIT: u32 = 100;
 const DAY_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 /// `last_used_at_ms` is refreshed at most this often, to avoid a write per post.
 const USE_STAMP_MS: f64 = 60.0 * 60.0 * 1000.0;
-const MAX_EXTERNAL_ID: usize = 128;
+pub(crate) const MAX_EXTERNAL_ID: usize = 128;
 const MAX_LABEL: usize = 128;
 
 const UNAVAILABLE: ApiError = ApiError(404, "not_found", "Not found");
@@ -51,12 +51,12 @@ fn now_ms() -> f64 {
 }
 
 /// One line of plain text: no control characters, within `max` bytes.
-fn plain_text(value: &str, max: usize) -> bool {
+pub(crate) fn plain_text(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.len() <= max && !value.chars().any(char::is_control)
 }
 
 /// `[a-z0-9]` then up to 31 of `[a-z0-9-]`.
-fn valid_slug(slug: &str) -> bool {
+pub(crate) fn valid_slug(slug: &str) -> bool {
     let bytes = slug.as_bytes();
     (1..=32).contains(&bytes.len())
         && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
