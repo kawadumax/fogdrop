@@ -64,17 +64,19 @@ use them. Nothing here removes data.
 
 | Call | Use |
 | --- | --- |
-| `POST /api/v1/import/check` | `{fogs, drops, names}` (up to 100 each): the server's row for each Fog and Drop ID (a deleted one has `deleted_at_ms` and an empty body; an ID the server never had is left out), and the live Drop that owns each name |
+| `POST /api/v1/import/check` | `{fogs, drops, names}` (up to 100 each), and `mastodon` (origin, account and post IDs): the server's row for each Fog and Drop ID (a deleted one has `deleted_at_ms` and an empty body; an ID the server never had is left out), the live Drop that owns each name, and which of the posts the archive already has |
 | `PUT /api/v1/import/images/fog/{fog}/{sha256}` | One Fog image from the ZIP, as raw JPEG or PNG bytes. Stored once; the ID must be the bytes' SHA-256 |
+| `PUT /api/v1/import/images/mastodon/{account}/{post}/{image}/{nonce}?origin=…` | One saved thumbnail of an archived Mastodon post (at most 512 KiB), under the 22-character nonce the `mastodon_post` write names |
 | `POST /api/v1/import/apply` | `{ops}` (up to 32), written in one D1 transaction |
 
 Each write names the state it expects, `{"state":"absent"}`,
 `{"state":"live","revision":n}` or `{"state":"deleted","revision":n}`, and the
 reply gives one result per write: `written`, `stale` (the server no longer
 matches; check again), `name_taken`, `image_missing` (upload the images
-first), or `kept` (a Daily Note, Drop activity or source entry the server
+first), or `kept` (a Daily Note, Drop activity, source entry or Mastodon post the server
 already has, which the import never replaces). The writes are `put_fog`,
-`put_drop`, `daily_note`, `drop_activity` and `source_entry`. A `put_fog` may
+`put_drop`, `daily_note`, `drop_activity`, `source_entry`, `mastodon_post` and
+`mastodon_settings`. A `put_fog` may
 carry the Fog's `source_id` and `source_ref` from the export (the posting tool
 and its key); a new or restored Fog keeps them, unless another Fog already
 has that key. A Drop name

@@ -1159,6 +1159,107 @@ async fn image_route(
     media::live_image(&candidate).await
 }
 
+/// The canonical origin of a Mastodon instance from a backup, or None.
+pub(crate) fn import_origin(input: &str) -> Option<String> {
+    let origin = origin_url(&format!("{input}/"))?
+        .origin()
+        .ascii_serialization();
+    (origin == input).then_some(origin)
+}
+
+/// Whether [id] is a Mastodon numeric ID as the archive stores them.
+pub(crate) fn import_numeric(id: &str) -> bool {
+    numeric(id)
+}
+
+/// The largest saved image a backup import accepts: the archive's own limit.
+pub(crate) const IMPORT_IMAGE_BYTES: usize = media::MAX_IMPORT_BYTES;
+
+/// The R2 key of saved image [id] of a post from a backup import, with the
+/// opaque [nonce] the import chose, or None if a part is malformed.
+pub(crate) fn import_image_key(
+    owner: &str,
+    origin: &str,
+    account: &str,
+    post: &str,
+    id: &str,
+    nonce: &str,
+) -> Option<String> {
+    (numeric(account) && numeric(post) && numeric(id) && nonce.len() == 22 && opaque(nonce, 22))
+        .then(|| media::import_key(origin, owner, account, post, id, nonce))
+}
+
+/// An archived post from a backup import, checked the way the export shapes
+/// it (see [export_post]), as the payload the archive stores. Its saved
+/// images carry the MIME type and nonce the import gave them. Returns the
+/// payload and the R2 keys of its images.
+pub(crate) fn import_post(
+    owner: &str,
+    origin: &str,
+    account: &str,
+    post_id: &str,
+    post: &Value,
+) -> Option<(String, Vec<String>)> {
+    let text = |key: &str, max: usize| {
+        post.get(key)
+            .and_then(Value::as_str)
+            .filter(|value| value.len() <= max)
+    };
+    let flag = |key: &str| post.get(key).and_then(Value::as_bool);
+    if text("id", 32)? != post_id {
+        return None;
+    }
+    let visibility = text("visibility", 16).filter(|v| matches!(*v, "public" | "private"))?;
+    let created = text("created_at", 64)?;
+    if js_sys::Date::parse(created).is_nan() {
+        return None;
+    }
+    let url = match post.get("url") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(raw)) if raw.len() <= 2000 => Url::parse(raw).ok().filter(|url| {
+            url.origin().ascii_serialization() == origin
+                && url.username().is_empty()
+                && url.password().is_none()
+        }),
+        Some(_) => return None,
+    };
+    let refs = post.get("image_refs").and_then(Value::as_array)?;
+    if refs.len() > 4 {
+        return None;
+    }
+    let mut saved = Vec::new();
+    let mut keys = Vec::new();
+    for item in refs {
+        let id = item.get("id").and_then(Value::as_str)?;
+        let nonce = item.get("nonce").and_then(Value::as_str)?;
+        let mime = item
+            .get("mime")
+            .and_then(Value::as_str)
+            .filter(|m| matches!(*m, "image/jpeg" | "image/png"))?;
+        let alt = match item.get("alt") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(alt)) if alt.len() <= 6000 => Some(alt.clone()),
+            Some(_) => return None,
+        };
+        keys.push(import_image_key(
+            owner, origin, account, post_id, id, nonce,
+        )?);
+        saved.push(json!({"id": id, "alt": alt, "mime": mime, "nonce": nonce}));
+    }
+    let payload = json!({
+        "id": post_id,
+        "created_at": created,
+        "content": text("content", 96_000)?,
+        "visibility": visibility,
+        "sensitive": flag("sensitive")?,
+        "spoiler_text": text("spoiler_text", 4_000)?,
+        "url": url.map(|url| url.to_string()),
+        "has_attachment": flag("has_attachment")?,
+        "saved_images": saved,
+    });
+    Some((payload.to_string(), keys))
+}
+
 /// Export only portable post fields, not the stored R2 key material.
 pub(super) fn export_post(row: Value) -> ApiResult<Value> {
     let mut row = media::project_saved(row);

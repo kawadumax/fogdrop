@@ -14,7 +14,8 @@ use worker::{D1Database, D1PreparedStatement, Env, Method, Request, Response};
 
 use crate::{
     ApiError, ApiResult, MAX_REVISION, NOT_FOUND, drop_names::name_key, drops, fingerprint, images,
-    json_response, no_content, read_bounded_json, time, unsupported, valid_id, validate_body,
+    json_response, mastodon_oauth, no_content, read_bounded_json, time, unsupported, valid_id,
+    validate_body,
 };
 
 pub const PREFIX: &str = "/api/v1/import/";
@@ -37,11 +38,22 @@ pub async fn route(env: &Env, owner: &str, path: &str, req: &mut Request) -> Api
         "check" if req.method() == Method::Post => check(&env.d1("DB")?, owner, req).await,
         "apply" if req.method() == Method::Post => apply(&env.d1("DB")?, env, owner, req).await,
         "check" | "apply" => unsupported("POST"),
-        _ => match path.strip_prefix("images/fog/") {
-            Some(rest) if req.method() == Method::Put => put_fog_image(env, owner, rest, req).await,
-            Some(_) => unsupported("PUT"),
-            None => Err(NOT_FOUND),
-        },
+        _ => {
+            if req.method() != Method::Put {
+                return if path.starts_with("images/") {
+                    unsupported("PUT")
+                } else {
+                    Err(NOT_FOUND)
+                };
+            }
+            if let Some(rest) = path.strip_prefix("images/fog/") {
+                put_fog_image(env, owner, rest, req).await
+            } else if let Some(rest) = path.strip_prefix("images/mastodon/") {
+                put_mastodon_image(env, owner, rest, req).await
+            } else {
+                Err(NOT_FOUND)
+            }
+        }
     }
 }
 
@@ -54,7 +66,23 @@ struct CheckRequest {
     drops: Vec<String>,
     #[serde(default)]
     names: Vec<String>,
+    #[serde(default)]
+    mastodon: Vec<MastodonKey>,
 }
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct MastodonKey {
+    origin: String,
+    account_id: String,
+    post_id: String,
+}
+
+const MASTODON_STATE: &str = "SELECT json_object('origin',origin,'account_id',account_id,
+    'post_id',post_id) AS data FROM mastodon_archive WHERE owner_id=?1
+    AND json_array(origin,account_id,post_id) IN (
+        SELECT json_array(json_extract(value,'$.origin'),json_extract(value,'$.account_id'),
+            json_extract(value,'$.post_id')) FROM json_each(?2))";
 
 const FOG_STATE: &str = "SELECT json_object('id',id,'revision',revision,
     'deleted_at_ms',deleted_at_ms,'body',body,'created_at_ms',created_at_ms,
@@ -71,7 +99,11 @@ const DROP_STATE: &str = "SELECT json_object('id',id,'revision',revision,
 /// which live Drop owns each of the given names.
 async fn check(db: &D1Database, owner: &str, req: &mut Request) -> ApiResult<Response> {
     let data: CheckRequest = read_bounded_json(req, JSON_LIMIT).await?;
-    if data.fogs.len() > MAX_IDS || data.drops.len() > MAX_IDS || data.names.len() > MAX_IDS {
+    if data.fogs.len() > MAX_IDS
+        || data.drops.len() > MAX_IDS
+        || data.names.len() > MAX_IDS
+        || data.mastodon.len() > MAX_IDS
+    {
         return Err(INVALID);
     }
     if !data.fogs.iter().chain(&data.drops).all(|id| valid_id(id)) {
@@ -79,6 +111,7 @@ async fn check(db: &D1Database, owner: &str, req: &mut Request) -> ApiResult<Res
     }
     let fogs = states(db, FOG_STATE, owner, &data.fogs).await?;
     let drops = states(db, DROP_STATE, owner, &data.drops).await?;
+    let mastodon = states(db, MASTODON_STATE, owner, &data.mastodon).await?;
     let mut names = Vec::new();
     if !data.names.is_empty() {
         let live = drops::live_names(db, owner).await?;
@@ -93,7 +126,7 @@ async fn check(db: &D1Database, owner: &str, req: &mut Request) -> ApiResult<Res
     }
     Ok(json_response(
         200,
-        &json!({"fogs": fogs, "drops": drops, "names": names}),
+        &json!({"fogs": fogs, "drops": drops, "names": names, "mastodon": mastodon}),
     )?)
 }
 
@@ -102,7 +135,12 @@ struct StateRow {
     data: String,
 }
 
-async fn states(db: &D1Database, sql: &str, owner: &str, ids: &[String]) -> ApiResult<Vec<Value>> {
+async fn states(
+    db: &D1Database,
+    sql: &str,
+    owner: &str,
+    ids: &[impl serde::Serialize],
+) -> ApiResult<Vec<Value>> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -163,6 +201,20 @@ enum Op {
         drop_id: String,
         kind: String,
         occurred_at_ms: u64,
+    },
+    /// An archived Mastodon post; `post` is null for one that was deleted.
+    MastodonPost {
+        origin: String,
+        account_id: String,
+        post_id: String,
+        post: Option<Value>,
+    },
+    /// The archive setting of a Mastodon account, imported paused.
+    MastodonSettings {
+        origin: String,
+        account_id: String,
+        username: String,
+        activated_ms: u64,
     },
     SourceEntry {
         source_id: String,
@@ -320,6 +372,74 @@ async fn apply(db: &D1Database, env: &Env, owner: &str, req: &mut Request) -> Ap
                     (*occurred_at_ms as f64).into(),
                 ])?
             }
+            Op::MastodonPost {
+                origin,
+                account_id,
+                post_id,
+                post,
+            } => {
+                let origin = mastodon_oauth::import_origin(origin).ok_or(INVALID)?;
+                if !mastodon_oauth::import_numeric(account_id)
+                    || !mastodon_oauth::import_numeric(post_id)
+                {
+                    return Err(INVALID);
+                }
+                let payload = match post {
+                    None => None,
+                    Some(post) => {
+                        let (payload, keys) =
+                            mastodon_oauth::import_post(owner, &origin, account_id, post_id, post)
+                                .ok_or(INVALID)?;
+                        if !objects_stored(env, &keys).await? {
+                            outcomes.push(Outcome::Refused("image_missing"));
+                            continue;
+                        }
+                        Some(payload)
+                    }
+                };
+                // A post the server already archived keeps what it has.
+                db.prepare(
+                    "INSERT INTO mastodon_archive (owner_id, origin, account_id, post_id, payload)
+                     VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT DO NOTHING RETURNING post_id",
+                )
+                .bind(&[
+                    owner.into(),
+                    origin.as_str().into(),
+                    account_id.into(),
+                    post_id.into(),
+                    payload.map_or(JsValue::NULL, JsValue::from),
+                ])?
+            }
+            Op::MastodonSettings {
+                origin,
+                account_id,
+                username,
+                activated_ms,
+            } => {
+                let origin = mastodon_oauth::import_origin(origin).ok_or(INVALID)?;
+                if !mastodon_oauth::import_numeric(account_id)
+                    || username.is_empty()
+                    || username.len() > 512
+                    || *activated_ms > MAX_DATE
+                {
+                    return Err(INVALID);
+                }
+                // Archiving stays paused until the owner signs in to Mastodon again.
+                db.prepare(
+                    "INSERT INTO mastodon_archive_settings
+                     (owner_id, origin, account_id, username, activated_ms, enabled)
+                     VALUES (?1, ?2, ?3, ?4, ?5, 0)
+                     ON CONFLICT DO NOTHING RETURNING account_id",
+                )
+                .bind(&[
+                    owner.into(),
+                    origin.as_str().into(),
+                    account_id.into(),
+                    username.into(),
+                    (*activated_ms as f64).into(),
+                ])?
+            }
             Op::SourceEntry {
                 source_id,
                 external_id,
@@ -387,7 +507,9 @@ async fn apply(db: &D1Database, env: &Env, owner: &str, req: &mut Request) -> Ap
                     // These keep what the server has; nothing to retry.
                     (false, Op::DailyNote { .. })
                     | (false, Op::DropActivity { .. })
-                    | (false, Op::SourceEntry { .. }) => "kept",
+                    | (false, Op::SourceEntry { .. })
+                    | (false, Op::MastodonPost { .. })
+                    | (false, Op::MastodonSettings { .. }) => "kept",
                     (false, _) => "stale",
                 };
                 json!({"result": result})
@@ -436,6 +558,20 @@ fn valid_source(source_id: Option<&str>, source_ref: Option<&str>) -> bool {
         }
         (None, Some(_)) => false,
     }
+}
+
+/// Whether every R2 object in [keys] is there.
+async fn objects_stored(env: &Env, keys: &[String]) -> ApiResult<bool> {
+    if keys.is_empty() {
+        return Ok(true);
+    }
+    let bucket = images::bucket(env)?;
+    for key in keys {
+        if bucket.head(key).await?.is_none() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn valid_image_id(id: &str) -> bool {
@@ -608,6 +744,46 @@ async fn put_fog_image(
     }
     let bucket = images::bucket(env)?;
     let key = images::key(owner, fog, image);
+    if bucket.head(&key).await?.is_none() {
+        bucket.put(key, bytes).execute().await?;
+    }
+    no_content()
+}
+
+/// `PUT /api/v1/import/images/mastodon/{account}/{post}/{image}/{nonce}?origin=…`:
+/// stores one saved thumbnail of an archived Mastodon post from the ZIP,
+/// under the nonce the app gives the post's `put` write too.
+async fn put_mastodon_image(
+    env: &Env,
+    owner: &str,
+    rest: &str,
+    req: &mut Request,
+) -> ApiResult<Response> {
+    let parts: Vec<&str> = rest.split('/').collect();
+    let [account, post, image, nonce] = parts[..] else {
+        return Err(NOT_FOUND);
+    };
+    let url = req.url()?;
+    let mut origin = None;
+    for (key, value) in url.query_pairs() {
+        if key != "origin" || origin.is_some() {
+            return Err(INVALID);
+        }
+        origin = mastodon_oauth::import_origin(&value);
+    }
+    let origin = origin.ok_or(INVALID)?;
+    let key = mastodon_oauth::import_image_key(owner, &origin, account, post, image, nonce)
+        .ok_or(NOT_FOUND)?;
+    let bytes = req.bytes().await.map_err(|_| INVALID)?;
+    if bytes.len() > mastodon_oauth::IMPORT_IMAGE_BYTES {
+        return Err(ApiError(
+            413,
+            "image_limit",
+            "Saved thumbnails are at most 512 KiB",
+        ));
+    }
+    let (_, bytes) = images::parse_bytes(bytes)?;
+    let bucket = images::bucket(env)?;
     if bucket.head(&key).await?.is_none() {
         bucket.put(key, bytes).execute().await?;
     }

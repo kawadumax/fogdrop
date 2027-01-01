@@ -24,6 +24,7 @@ void main() {
     List<Map<String, Object?>>? drops,
     Map<String, Uint8List> extra = const {},
     String format = 'fogdrop-backup',
+    List<Map<String, Object?>>? mastodon,
   }) {
     final manifest = {
       'format': format,
@@ -35,7 +36,7 @@ void main() {
       ],
       'drop_activity': [],
       'source_entries': [],
-      'mastodon_archive': [],
+      'mastodon_archive': mastodon ?? [],
       'mastodon_archive_settings': [],
     };
     final archive = Archive()
@@ -296,6 +297,62 @@ void main() {
         'PUT /api/v1/import/images/fog/$fog/$pngId',
       ]);
       expect(calls.last, 'POST /api/v1/import/apply');
+    },
+  );
+
+  test(
+    'archived Mastodon posts the server lacks come with their thumbnails',
+    () async {
+      const social = 'https://social.example.org';
+      Map<String, Object?> archived(String id, {bool image = false}) => {
+        'origin': social,
+        'account_id': '20',
+        'post_id': id,
+        'post': {
+          'id': id,
+          'created_at': '2026-12-05T10:00:00Z',
+          'content': '<p>hi</p>',
+          'visibility': 'public',
+          'sensitive': false,
+          'spoiler_text': '',
+          'url': null,
+          'has_attachment': image,
+          'image_refs': image
+              ? [
+                  {
+                    'id': '7',
+                    'alt': 'alt',
+                    'file': 'images/mastodon/0/7.png',
+                    'mime': 'image/png',
+                    'sha256': pngId,
+                    'bytes': png.length,
+                  },
+                ]
+              : [],
+        },
+      };
+      final archive = BackupArchive.read(
+        zip(
+          mastodon: [archived('101', image: true), archived('102')],
+          extra: {'images/mastodon/0/7.png': png},
+        ),
+      );
+      final result = plan(
+        archive,
+        ServerState(mastodon: {mastodonKey(social, '20', '102')}),
+      );
+      expect(result.summary.identical, 1);
+      final op = result.ops.singleWhere((op) => op['op'] == 'mastodon_post');
+      final refs = ((op['post'] as Map)['image_refs'] as List).cast<Map>();
+      expect(refs.single['nonce'], result.mastodonImages.single.nonce);
+      expect(refs.single['nonce'], hasLength(22));
+      expect(refs.single.containsKey('sha256'), isFalse);
+      expect(archive.mastodonImage(0, result.mastodonImages.single.image), png);
+      // The same ZIP picks the same nonce.
+      expect(
+        plan(archive, ServerState()).mastodonImages.first.nonce,
+        refs.single['nonce'],
+      );
     },
   );
 }

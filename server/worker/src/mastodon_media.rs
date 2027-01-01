@@ -148,6 +148,26 @@ fn key(config: &Config, owner: &str, account: &str, post: &str, image: &Saved) -
     )
 }
 
+/// The R2 key of a saved image that a backup import brings back.
+pub(super) fn import_key(
+    origin: &str,
+    owner: &str,
+    account: &str,
+    post: &str,
+    id: &str,
+    nonce: &str,
+) -> String {
+    let image = Saved {
+        id: id.to_owned(),
+        alt: None,
+        mime: String::new(),
+        nonce: nonce.to_owned(),
+    };
+    archive_key(origin, owner, account, post, &image)
+}
+
+pub(super) const MAX_IMPORT_BYTES: usize = MAX_BYTES;
+
 fn archive_key(origin: &str, owner: &str, account: &str, post: &str, image: &Saved) -> String {
     format!(
         "mastodon/{}/{}/{account}/{post}/{}/{}",
