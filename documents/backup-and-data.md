@@ -97,7 +97,15 @@ Your password and connected Android devices come back as they were when the back
 
 ### The ZIP from the Web app
 
-There is no way yet to load the ZIP back into a running server. Use it as a copy you can read (the Markdown files and images) and keep an SQL backup for restoring.
+In the Web app, open Settings and choose "Import a backup", then pick the ZIP. Fogdrop compares the ZIP with what the server has and shows how many items are new, the same, different, or deleted on this server. Nothing is written until you confirm.
+
+- **Nothing is removed.** Notes on the server that aren't in the ZIP stay as they are.
+- **Items that differ:** you choose one rule for all of them: keep the newer version, the server's, or the ZIP's. The other version is kept too, as a Fog tagged `#fogdrop-conflict` (for a Drop, the Fog also links the Drop), so you can sort them out later.
+- **A Drop with the same name** (title or alias, ignoring case and a leading `#`) is treated as the same Drop, whatever its ID.
+- **Deleted on this server:** you choose whether to bring them back, and whether to tag them `#fogdrop-restored`. Fog images come back from the ZIP.
+- **If the import stops** (a lost connection, or a note edited elsewhere at the same moment), import the same ZIP again: what is already in is recognised, and the rest continues.
+
+Drop names starting with `fogdrop-` are kept for these Drops that Fogdrop makes itself. Archived Mastodon posts in the ZIP are not imported yet.
 
 The repository has a developer tool, `npm run backup:restore` in `server/worker`, that loads a ZIP into a fresh local test environment so you can check it. It doesn't write to a deployed server.
 
@@ -116,7 +124,7 @@ To remove everything, delete the Worker, the D1 database and the R2 bucket in th
 
 ## Current limits
 
-- The ZIP from the Web app can't be loaded back into a server yet.
+- Importing a ZIP doesn't bring back archived Mastodon posts yet, nor which outside tool posted a Fog.
 - Only Fogs are written out as Markdown. Drops are in `backup.json` only.
 - The ZIP can be at most 64 MB, and only the Web app can make one.
 - There is no Fogdrop command that copies the R2 images. Use the ZIP, or a tool for R2's S3-compatible API.

@@ -1,6 +1,7 @@
 import '../components/android_pairing_preview_tile.dart';
 import '../components/mastodon_source.dart';
 import '../components/backup_export_tile.dart';
+import '../components/backup_import_tile.dart';
 import '../components/app_update_tile.dart';
 import 'package:fogdrop/providers/app_update_provider.dart';
 import 'package:fogdrop/providers/native_device_ui_provider.dart';
@@ -120,7 +121,7 @@ class SettingsPage extends ConsumerWidget {
           if (backup)
             SettingsSection(
               title: t('データ', 'Data'),
-              children: const [BackupExportTile()],
+              children: const [BackupExportTile(), BackupImportTile()],
             ),
           SettingsSection(
             title: t('情報', 'About'),
