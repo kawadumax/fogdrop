@@ -74,7 +74,10 @@ reply gives one result per write: `written`, `stale` (the server no longer
 matches; check again), `name_taken`, `image_missing` (upload the images
 first), or `kept` (a Daily Note, Drop activity or source entry the server
 already has, which the import never replaces). The writes are `put_fog`,
-`put_drop`, `daily_note`, `drop_activity` and `source_entry`. A Drop name
+`put_drop`, `daily_note`, `drop_activity` and `source_entry`. A `put_fog` may
+carry the Fog's `source_id` and `source_ref` from the export (the posting tool
+and its key); a new or restored Fog keeps them, unless another Fog already
+has that key. A Drop name
 starting with `fogdrop-` is refused, except `fogdrop-conflict` and
 `fogdrop-restored`, which the import makes for what it could not merge and
 what it brought back.

@@ -136,6 +136,11 @@ enum Op {
         created_at_ms: u64,
         #[serde(default)]
         images: Vec<images::Image>,
+        /// The outside tool that posted the Fog, and its key for the post.
+        #[serde(default)]
+        source_id: Option<String>,
+        #[serde(default)]
+        source_ref: Option<String>,
         expect: Expect,
     },
     PutDrop {
@@ -202,9 +207,15 @@ async fn apply(db: &D1Database, env: &Env, owner: &str, req: &mut Request) -> Ap
                 body,
                 created_at_ms,
                 images,
+                source_id,
+                source_ref,
                 expect,
             } => {
-                if !valid_id(id) || *created_at_ms > MAX_DATE || images.len() > images::MAX_IMAGES {
+                if !valid_id(id)
+                    || *created_at_ms > MAX_DATE
+                    || images.len() > images::MAX_IMAGES
+                    || !valid_source(source_id.as_deref(), source_ref.as_deref())
+                {
                     return Err(INVALID);
                 }
                 validate_body(body, !images.is_empty())?;
@@ -212,7 +223,18 @@ async fn apply(db: &D1Database, env: &Env, owner: &str, req: &mut Request) -> Ap
                     outcomes.push(Outcome::Refused("image_missing"));
                     continue;
                 }
-                put_fog(db, owner, id, body, *created_at_ms, images, expect, now)?
+                let source = (source_id.as_deref(), source_ref.as_deref());
+                put_fog(
+                    db,
+                    owner,
+                    id,
+                    body,
+                    *created_at_ms,
+                    images,
+                    source,
+                    expect,
+                    now,
+                )?
             }
             Op::PutDrop {
                 id,
@@ -403,12 +425,31 @@ async fn images_stored(
     Ok(true)
 }
 
+/// A Fog's source as the export gives it: none, or a posting source's slug
+/// with an optional key for the post.
+fn valid_source(source_id: Option<&str>, source_ref: Option<&str>) -> bool {
+    use crate::ingest::{MAX_EXTERNAL_ID, plain_text, valid_slug};
+    match (source_id, source_ref) {
+        (None, None) => true,
+        (Some(source), reference) => {
+            valid_slug(source) && reference.is_none_or(|value| plain_text(value, MAX_EXTERNAL_ID))
+        }
+        (None, Some(_)) => false,
+    }
+}
+
 fn valid_image_id(id: &str) -> bool {
     id.len() == 64
         && id
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
+
+/// The source key (?9 with source ?8) unless another Fog already has it.
+const FREE_REF: &str = "CASE WHEN ?9 IS NOT NULL AND EXISTS (
+    SELECT 1 FROM fogs f WHERE f.owner_id = ?1 AND f.source_id = ?8
+      AND f.source_ref = ?9 AND f.id <> ?2
+) THEN NULL ELSE ?9 END";
 
 #[allow(clippy::too_many_arguments)]
 fn put_fog(
@@ -418,6 +459,7 @@ fn put_fog(
     body: &str,
     created_at_ms: u64,
     list: &[images::Image],
+    (source_id, source_ref): (Option<&str>, Option<&str>),
     expect: &Expect,
     now: f64,
 ) -> ApiResult<D1PreparedStatement> {
@@ -432,47 +474,54 @@ fn put_fog(
         None => fingerprint(body),
     };
     let images_value = images_json.map_or(JsValue::NULL, JsValue::from);
+    let source_value = source_id.map_or(JsValue::NULL, JsValue::from);
+    let ref_value = source_ref.map_or(JsValue::NULL, JsValue::from);
     let created = created_at_ms as f64;
-    Ok(match expect {
-        // A new Fog keeps its place in the timeline; its update is now.
-        Expect::Absent => db
-            .prepare(
-                "INSERT INTO fogs
-                 (owner_id, id, body, create_hash, created_at_ms, updated_at_ms, revision, images_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, MAX(?5, ?6), 1, ?7)
-                 ON CONFLICT(owner_id, id) DO NOTHING RETURNING id",
-            )
-            .bind(&[
-                owner.into(),
-                id.into(),
-                body.into(),
-                digest.into(),
-                created.into(),
-                now.into(),
-                images_value,
-            ])?,
-        Expect::Live { revision } | Expect::Deleted { revision } => {
-            let deleted = matches!(expect, Expect::Deleted { .. });
-            db.prepare(format!(
-                "UPDATE fogs SET body = ?4, images_json = ?5, deleted_at_ms = NULL,
-                   created_at_ms = CASE WHEN ?7 THEN ?6 ELSE created_at_ms END,
-                   updated_at_ms = MAX(updated_at_ms, ?8, ?6), revision = revision + 1
-                 WHERE owner_id = ?1 AND id = ?2 AND revision = ?3 AND revision < {MAX_REVISION}
-                   AND (deleted_at_ms IS NOT NULL) = ?7
-                 RETURNING id"
-            ))
-            .bind(&[
-                owner.into(),
-                id.into(),
-                (*revision as f64).into(),
-                body.into(),
-                images_value,
-                created.into(),
-                deleted.into(),
-                now.into(),
-            ])?
-        }
-    })
+    let (deleted, revision) = match expect {
+        Expect::Absent => (false, 0),
+        Expect::Live { revision } => (false, *revision),
+        Expect::Deleted { revision } => (true, *revision),
+    };
+    let sql = match expect {
+        // A new Fog keeps its place in the timeline; its update is now. A
+        // source key another Fog already has stays with that Fog.
+        Expect::Absent => format!(
+            "INSERT INTO fogs
+             (owner_id, id, body, create_hash, created_at_ms, updated_at_ms, revision,
+              images_json, source_id, source_ref)
+             SELECT ?1, ?2, ?4, ?11, ?6, MAX(?6, ?10), 1, ?5, ?8, {FREE_REF}
+             WHERE ?3 = 0 AND NOT ?7
+             ON CONFLICT(owner_id, id) DO NOTHING RETURNING id"
+        ),
+        // A Fog brought back takes its source from the ZIP; a live one keeps its own.
+        _ => format!(
+            "UPDATE fogs SET body = ?4, images_json = ?5, deleted_at_ms = NULL,
+               created_at_ms = CASE WHEN ?7 THEN ?6 ELSE created_at_ms END,
+               source_id = CASE WHEN ?7 THEN ?8 ELSE source_id END,
+               source_ref = CASE WHEN ?7 THEN {FREE_REF} ELSE source_ref END,
+               updated_at_ms = MAX(updated_at_ms, ?10, ?6), revision = revision + 1
+             WHERE owner_id = ?1 AND id = ?2 AND revision = ?3 AND revision < {MAX_REVISION}
+               AND (deleted_at_ms IS NOT NULL) = ?7
+             RETURNING id"
+        ),
+    };
+    let mut values = vec![
+        owner.into(),
+        id.into(),
+        (revision as f64).into(),
+        body.into(),
+        images_value,
+        created.into(),
+        deleted.into(),
+        source_value,
+        ref_value,
+        now.into(),
+    ];
+    // Only a new Fog records how it was created.
+    if matches!(expect, Expect::Absent) {
+        values.push(digest.into());
+    }
+    Ok(db.prepare(sql).bind(&values)?)
 }
 
 fn put_drop(

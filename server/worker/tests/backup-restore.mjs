@@ -25,7 +25,8 @@ function backup({tamper = false, badPath = false, aliases = ['毎日', '#Journal
   if (tamper) refs[1].sha256 = 'a'.repeat(64);
   const manifest = {
     format:'fogdrop-backup',version:1,started_at:new Date(now).toISOString(),
-    fogs:[{id:fog,body,created_at_ms:now,updated_at_ms:now,revision:3,images:[refs[0]]}],
+    fogs:[{id:fog,body,created_at_ms:now,updated_at_ms:now,revision:3,images:[refs[0]],
+      source_id:'daily-summary',source_ref:'2026-12-05'}],
     drops:[{id:drop,title:'Daily',body:'[[別のメモ]]',tags:['drop'],
       ...(aliases !== undefined && {aliases}),is_bookmarked:1,
       created_at_ms:now,updated_at_ms:now,revision:2}],
@@ -82,6 +83,8 @@ test('dry-run and restore to fresh local state preserve rows, images and isolati
   assert.equal(saved.owner_id,'local-owner');
   assert.equal(saved.body,body);
   assert.equal(saved.revision,3);
+  assert.equal(saved.source_id,'daily-summary');
+  assert.equal(saved.source_ref,'2026-12-05');
   const savedDrop=await db.prepare('SELECT * FROM drops').first();
   assert.deepEqual(JSON.parse(savedDrop.aliases_json),['毎日','#Journal']);
   const applied=await db.prepare('SELECT name FROM d1_migrations ORDER BY id').all();

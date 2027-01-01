@@ -14,7 +14,7 @@ const password = 'correct horse battery staple';
 const cookieName = '__Host-fogdrop-owner';
 const MIGRATIONS = ['0001_fogs.sql', '0002_drops.sql', '0003_source_entries.sql', '0004_daily_notes.sql',
   '0007_fog_images.sql', '0008_mastodon_archive.sql', '0020_native_devices.sql', '0021_owner_sessions.sql',
-  '0022_users.sql'];
+  '0022_ingest.sql', '0022_users.sql'];
 
 test('session mode: login page, cookie sessions, devices and logout', async t => {
   const ownerHash = hashPassword(password);

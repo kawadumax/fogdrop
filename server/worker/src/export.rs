@@ -12,7 +12,7 @@ const INTERNAL: ApiError = ApiError(500, "export_invalid_data", "Backup data cou
 
 const FOGS: &str = "SELECT id AS key, json_object('id',id,'body',body,
     'created_at_ms',created_at_ms,'updated_at_ms',updated_at_ms,'revision',revision,
-    'images',json(coalesce(images_json,'[]'))) AS data FROM fogs
+    'images',json(coalesce(images_json,'[]')),'source_id',source_id,'source_ref',source_ref) AS data FROM fogs
     WHERE owner_id=?1 AND deleted_at_ms IS NULL";
 const DROPS: &str = "SELECT id AS key, json_object('id',id,'title',title,'body',body,
     'tags',json(tags_json),'aliases',json(aliases_json),'is_bookmarked',is_bookmarked,'created_at_ms',created_at_ms,

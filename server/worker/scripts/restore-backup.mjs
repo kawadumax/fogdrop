@@ -26,6 +26,7 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[47][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9
 const numeric = /^[0-9]{1,32}$/;
 const date = /^\d{4}-\d{2}-\d{2}$/;
 const hashPattern = /^[0-9a-f]{64}$/;
+const slug = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const decoder = new TextDecoder('utf-8', {fatal:true});
 const markdownPath = /^markdown\/fogs\/(\d{4}-\d{2}-\d{2}|undated)-[a-f0-9-]{36}\.md$/;
 
@@ -115,7 +116,7 @@ function inspectZip(bytes) {
 }
 
 const statements = {
-  fogs: 'INSERT INTO fogs(owner_id,id,body,create_hash,created_at_ms,updated_at_ms,revision,images_json) VALUES (?,?,?,?,?,?,?,?)',
+  fogs: 'INSERT INTO fogs(owner_id,id,body,create_hash,created_at_ms,updated_at_ms,revision,images_json,source_id,source_ref) VALUES (?,?,?,?,?,?,?,?,?,?)',
   drops: 'INSERT INTO drops(owner_id,id,title,body,tags_json,is_bookmarked,create_hash,created_at_ms,updated_at_ms,revision,aliases_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
   daily_notes: 'INSERT INTO daily_notes(owner_id,local_date,drop_id) VALUES (?,?,?)',
   drop_activity: 'INSERT INTO drop_activity(owner_id,event_id,drop_id,kind,occurred_at_ms) VALUES (?,?,?,?,?)',
@@ -160,6 +161,7 @@ function planBackup(bytes, owner) {
     return digest;
   }
   for (const section of sections) counts[section] = 0;
+  const sourceRefs = new Set();
   for (const row of list(manifest.fogs)) {
     object(row);
     const id = str(row.id,36,uuid);
@@ -174,8 +176,20 @@ function planBackup(bytes, owner) {
       return {id:imageId,mime:entry.mime};
     });
     const metadata = refs.length ? json(refs) : null;
+    // The outside tool that posted the Fog (src/ingest.rs), if any. Older
+    // backups have neither field.
+    const source = row.source_id == null ? null : str(row.source_id,32,slug);
+    const sourceRef = row.source_ref == null ? null : str(row.source_ref,128);
+    invalid(source !== null || sourceRef === null, 'Invalid Fog source.');
+    invalid(sourceRef === null || (sourceRef.trim() !== '' && !/\p{Cc}/u.test(sourceRef)),
+      'Invalid Fog source.');
+    if (sourceRef !== null) {
+      const key = json([source,sourceRef]);
+      invalid(!sourceRefs.has(key),'Duplicate record in backup.');
+      sourceRefs.add(key);
+    }
     add('fogs',id,id,body,hash(metadata === null ? body : body+'\0'+metadata),
-      created,updated,int(row.revision,1),metadata);
+      created,updated,int(row.revision,1),metadata,source,sourceRef);
   }
   const dropIds = new Set();
   for (const row of list(manifest.drops)) {
