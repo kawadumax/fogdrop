@@ -17,6 +17,7 @@ mod drops;
 mod export;
 mod fog_refs;
 mod images;
+mod import;
 mod ingest;
 mod mastodon_oauth;
 mod owner_users;
@@ -767,6 +768,12 @@ async fn route(mut request: Request, env: Env) -> ApiResult<Response> {
             return Err(NOT_FOUND);
         }
         return export::route(&env, owner, section, &request).await;
+    }
+    if let Some(rest) = path.strip_prefix(import::PREFIX) {
+        if !owner_mode {
+            return Err(NOT_FOUND);
+        }
+        return import::route(&env, owner, rest, &mut request).await;
     }
     if mastodon_oauth::handles(&path) && owner_mode {
         return mastodon_oauth::route(&env, owner, &path, &request).await;

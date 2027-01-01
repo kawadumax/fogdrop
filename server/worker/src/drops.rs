@@ -3,7 +3,7 @@ use super::{
     json_response, no_content, page_parameters, parse_revision, read_json, time, unsupported,
     valid_id,
 };
-use crate::drop_names::{is_reserved, name_key};
+use crate::drop_names::{SYSTEM_NAMES, is_reserved, name_key};
 use serde::{Deserialize, Serialize};
 use worker::wasm_bindgen::{JsCast, JsValue};
 use worker::*;
@@ -113,7 +113,7 @@ struct OpenDailyNote {
     local_date: String,
 }
 
-fn valid_local_date(date: &str) -> bool {
+pub(crate) fn valid_local_date(date: &str) -> bool {
     let bytes = date.as_bytes();
     if bytes.len() != 10
         || bytes[4] != b'-'
@@ -296,6 +296,81 @@ async fn check_names(db: &D1Database, owner: &str, id: &str, names: &[&str]) -> 
         return Err(RESERVED_NAME);
     }
     Ok(())
+}
+
+/// The names of every live Drop, as name keys by Drop ID.
+pub(crate) async fn live_names(
+    db: &D1Database,
+    owner: &str,
+) -> ApiResult<Vec<(String, Vec<String>)>> {
+    Ok(db
+        .prepare(
+            "SELECT id, title, aliases_json FROM drops
+             WHERE owner_id = ?1 AND deleted_at_ms IS NULL",
+        )
+        .bind(&[owner.into()])?
+        .all()
+        .await?
+        .results::<NamedDrop>()?
+        .into_iter()
+        .map(|row| {
+            let keys = row.keys();
+            (row.id, keys)
+        })
+        .collect())
+}
+
+/// A Drop from a backup, checked like a write from the app and ready to store.
+pub(crate) struct ImportRow {
+    pub title: String,
+    pub body: String,
+    pub tags_json: String,
+    pub aliases_json: String,
+    pub is_bookmarked: bool,
+    pub create_hash: String,
+    /// The Drop's names as name keys: its title, then its aliases.
+    pub keys: Vec<String>,
+}
+
+/// Checks a Drop from a backup import by the same rules as the app's
+/// writes. A reserved name is allowed only as one of the Drops Fogdrop
+/// makes itself ([SYSTEM_NAMES]), which the import creates.
+pub(crate) fn import_row(
+    title: &str,
+    body: &str,
+    tags: &[String],
+    aliases: &[String],
+    is_bookmarked: bool,
+) -> ApiResult<ImportRow> {
+    let content = DropContent {
+        title: Some(title.to_owned()),
+        body: body.to_owned(),
+        tags: tags.to_vec(),
+        aliases: (!aliases.is_empty()).then(|| aliases.to_vec()),
+        is_bookmarked,
+    };
+    content.validate()?;
+    let keys: Vec<String> = written_names(&content)
+        .iter()
+        .map(|name| name_key(name))
+        .collect();
+    let system = |key: &String| SYSTEM_NAMES.iter().any(|name| name_key(name) == *key);
+    if keys
+        .iter()
+        .enumerate()
+        .any(|(index, key)| is_reserved(key) && !(index == 0 && aliases.is_empty() && system(key)))
+    {
+        return Err(RESERVED_NAME);
+    }
+    Ok(ImportRow {
+        title: content.title.clone().unwrap_or_default(),
+        body: content.body.clone(),
+        tags_json: serde_json::to_string(&content.tags).map_err(|_| internal())?,
+        aliases_json: aliases_json(&content)?.unwrap_or_else(|| "[]".to_owned()),
+        is_bookmarked,
+        create_hash: fingerprint(&serde_json::to_string(&content).map_err(|_| internal())?),
+        keys,
+    })
 }
 
 /// The names a write gives the Drop: its title and the aliases it sends.

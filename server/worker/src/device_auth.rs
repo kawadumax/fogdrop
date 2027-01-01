@@ -207,12 +207,15 @@ impl SharedRoute {
 
 /// Paths a paired device may never use, even with a valid token: device
 /// management (pairing and revoking), the owner login and setup, the backup
-/// export, posting with an API token, and Mastodon's redirect back to Fogdrop.
+/// export and import, posting with an API token, and Mastodon's redirect back
+/// to Fogdrop.
 pub(super) fn device_denied(path: &str) -> bool {
     is_management(path)
         || super::session::handles(path)
         || path == "/api/v1/export"
         || path.starts_with(super::export::PREFIX)
+        || path == "/api/v1/import"
+        || path.starts_with(super::import::PREFIX)
         || path == super::ingest::POST
         || path.starts_with("/api/v1/ingest/")
         || mastodon_oauth::browser_only(path)
