@@ -100,12 +100,12 @@ Your password and connected Android devices come back as they were when the back
 In the Web app, open Settings and choose "Import a backup", then pick the ZIP. Fogdrop compares the ZIP with what the server has and shows how many items are new, the same, in conflict, or deleted on this server. Nothing is written until you confirm.
 
 - **Nothing is removed.** Notes on the server that aren't in the ZIP stay as they are.
-- **Conflicts:** you choose one rule for all of them: keep the newer version, the server's, or the ZIP's. The other version is kept too, as a Fog tagged `#fogdrop-conflict` (for a Drop, the Fog also links the Drop), so you can sort them out later.
+- **Conflicts:** you choose one rule for all of them: keep the newer version, the server's, or the ZIP's. The other version is kept too, so you can sort it out later: for a Fog, as another Fog tagged `#fogdrop-conflict`; for a Drop, at the end of the Drop's text under a rule, tagged `#fogdrop-conflict`, so the Drop stays one Drop. If one version is empty, the one with text is used and nothing is added.
 - **A Drop with the same name** (title or alias, ignoring case and a leading `#`) is treated as the same Drop, whatever its ID.
 - **Deleted on this server:** you choose whether to bring them back, and whether to tag them `#fogdrop-restored`. Fog images come back from the ZIP.
 - **If the import stops** (a lost connection, or a note edited elsewhere at the same moment), import the same ZIP again: what is already in is recognised, and the rest continues.
 
-Drop names starting with `fogdrop-` are kept for these Drops that Fogdrop makes itself.
+Tapping `#fogdrop-conflict` or `#fogdrop-restored` lists what carries the tag; Fogdrop doesn't create Drops for them, and Drop names starting with `fogdrop-` are reserved for these tags.
 
 Saved Mastodon posts come back with their images if the server doesn't have them yet; a post it already has stays as it is. Saving new posts stays paused until you sign in to Mastodon again.
 

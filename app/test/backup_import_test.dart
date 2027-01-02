@@ -170,8 +170,12 @@ void main() {
     final putDrop = restored.ops.firstWhere((op) => op['id'] == drop);
     expect(putDrop['expect'], {'state': 'deleted', 'revision': 4});
     expect(putDrop['body'], 'body\n\n#fogdrop-restored');
-    // Fogdrop's own Drop for the tag comes first, then the Daily Note follows.
-    expect(restored.ops.first['title'], 'fogdrop-restored');
+    expect(putDrop['tags'], ['fogdrop-restored']);
+    // Fogdrop makes no Drop of its own for the tag.
+    expect(
+      restored.ops.where((op) => op['title'] == 'fogdrop-restored'),
+      isEmpty,
+    );
     expect(restored.ops.last, {
       'op': 'daily_note',
       'local_date': '2026-12-05',
@@ -184,7 +188,10 @@ void main() {
       ServerState(
         fogs: state.fogs,
         drops: {
-          drop: server(dropRow(drop, 'Daily', 'body\n\n#fogdrop-restored')),
+          drop: server({
+            ...dropRow(drop, 'Daily', 'body\n\n#fogdrop-restored'),
+            'tags': ['fogdrop-restored'],
+          }),
         },
         names: {'daily': drop, 'fogdrop-restored': 'x'},
       ),
@@ -242,14 +249,70 @@ void main() {
       (op) => op['op'] == 'put_drop' && op['id'] == serverDrop,
     );
     expect(write['title'], 'Daily');
-    expect(write['body'], 'zip body');
-    final copy = result.ops.firstWhere((op) => op['op'] == 'put_fog');
-    expect(copy['body'], 'server body\n\n[[Daily]] #fogdrop-conflict');
+    // One Drop: the losing text goes under a rule at its end, with the tag.
+    expect(
+      write['body'],
+      'zip body\n\n---\n\nserver body\n\n#fogdrop-conflict',
+    );
+    expect(write['tags'], ['fogdrop-conflict']);
+    expect(result.ops.where((op) => op['op'] == 'put_fog'), isEmpty);
     expect(result.ops.last, {
       'op': 'daily_note',
       'local_date': '2026-12-05',
       'drop_id': serverDrop,
     });
+
+    // After that import, the same ZIP changes nothing more.
+    final again = plan(
+      archive,
+      ServerState(
+        drops: {
+          serverDrop: server({
+            ...dropRow(serverDrop, 'Daily', write['body'] as String),
+            'tags': ['fogdrop-conflict'],
+          }),
+        },
+        names: {'daily': serverDrop},
+      ),
+    );
+    expect(again.summary.identical, 1);
+    expect(again.ops.where((op) => op['op'] == 'put_drop'), isEmpty);
+
+    // The server keeping its version takes the ZIP's text under the rule.
+    final serverWins = plan(archive, state, rule: ConflictRule.server);
+    expect(
+      serverWins.ops.firstWhere((op) => op['op'] == 'put_drop')['body'],
+      'server body\n\n---\n\nzip body\n\n#fogdrop-conflict',
+    );
+  });
+
+  test('an empty side is no conflict', () {
+    final archive = BackupArchive.read(
+      zip(drops: [dropRow(drop, 'Daily', 'written before', updated: 10)]),
+    );
+    final result = plan(
+      archive,
+      ServerState(
+        drops: {drop: server(dropRow(drop, 'Daily', '', updated: 900))},
+        names: {'daily': drop},
+      ),
+    );
+    final write = result.ops.firstWhere((op) => op['op'] == 'put_drop');
+    expect(write['body'], 'written before');
+    expect(write['tags'], isEmpty);
+  });
+
+  test('a document Drop gets the other text after a rule node', () {
+    final doc = StoredBody.forServer(
+      StoredBody.encodeDocument(FogDocuments.fromMarkdown('kept')!)!,
+    );
+    final merged = withSection(doc, 'other text', '#fogdrop-conflict');
+    expect(StoredBody.isDocument(merged), isTrue);
+    final text = StoredBody.text(merged);
+    expect(text, contains('kept'));
+    expect(text, contains('other text'));
+    expect(text, contains('#fogdrop-conflict'));
+    expect(withSection(doc, 'other text', '#fogdrop-conflict'), merged);
   });
 
   test('a document body gets the tag as its last paragraph', () {

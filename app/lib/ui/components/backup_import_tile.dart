@@ -171,8 +171,8 @@ class _BackupImportTileState extends ConsumerState<BackupImportTile> {
                   const SizedBox(height: AppSpace.sm),
                   Text(
                     _text(
-                      'もう一方も消さずに、#$conflictTag を付けた Fog として残します。',
-                      'The other version is kept too, as a Fog tagged #$conflictTag.',
+                      'もう一方も消さずに残します。Fog は #$conflictTag を付けた別の Fog に、Drop は本文の末尾に区切り線と #$conflictTag を付けて足します。',
+                      'The other version is kept too: a Fog as another Fog tagged #$conflictTag, a Drop at the end of its text under a rule, tagged #$conflictTag.',
                     ),
                   ),
                 ],
