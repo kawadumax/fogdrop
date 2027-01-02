@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:super_editor/super_editor.dart';
 
 import '../editor/drop_names.dart';
+import '../editor/fog_document.dart';
 import '../editor/stored_body.dart';
 
 /// Importing a backup ZIP into a running server (#19): reading the ZIP and
@@ -254,6 +255,46 @@ String withLine(String body, String line) {
   return text.isEmpty ? line : '$text\n\n$line';
 }
 
+/// [body] with [other] added at its end under a rule, then [line]. A
+/// document body gets a rule node and [other]'s paragraphs; Markdown gets
+/// `---` and [other]'s text.
+String withSection(String body, String other, String line) {
+  final otherText = StoredBody.text(StoredBody.fromServer(other)).trim();
+  final document = StoredBody.document(body);
+  if (document != null) {
+    final added =
+        StoredBody.document(other)?.document ??
+        FogDocuments.fromMarkdown(otherText);
+    if (added != null) {
+      final target = document.document;
+      target.add(HorizontalRuleNode(id: 'import-rule'));
+      for (final node in added.toList()) {
+        target.add(node);
+      }
+      target.add(ParagraphNode(id: 'import-line', text: AttributedText(line)));
+      final encoded = StoredBody.encodeDocument(
+        target,
+        article: document.article,
+      );
+      if (encoded != null) return StoredBody.forServer(encoded);
+    }
+  }
+  final text = StoredBody.text(StoredBody.fromServer(body)).trimRight();
+  return '$text\n\n---\n\n$otherText\n\n$line';
+}
+
+bool _blank(String body) =>
+    StoredBody.text(StoredBody.fromServer(body)).trim().isEmpty;
+
+/// Whether an earlier import already merged [zip] into the server's Drop
+/// [server]: it carries the conflict tag and the ZIP's text.
+bool _alreadyMerged(_DropContent server, _DropContent zip) {
+  if (!server.tags.any((tag) => dropNameKey(tag) == conflictTag)) return false;
+  final zipText = StoredBody.text(StoredBody.fromServer(zip.body)).trim();
+  return zipText.isNotEmpty &&
+      StoredBody.text(StoredBody.fromServer(server.body)).contains(zipText);
+}
+
 /// Decides the writes for importing [archive] into a server in [state].
 ImportPlan planImport(
   BackupArchive archive,
@@ -269,8 +310,6 @@ ImportPlan planImport(
   final fogs = <Map<String, Object?>>[];
   final copies = <Map<String, Object?>>[];
   final dropIds = <String, String>{};
-  var needsConflict = false;
-  var needsRestored = false;
 
   bool zipWins(int zipUpdated, int serverUpdated) => switch (rule) {
     ConflictRule.zip => true,
@@ -299,7 +338,6 @@ ImportPlan planImport(
         ),
       );
     }
-    needsConflict = true;
     copies.add(_putFog(id, withLine(body, line), createdAt, images, null));
   }
 
@@ -334,7 +372,6 @@ ImportPlan planImport(
       summary.deleted++;
       if (!restoreDeleted) continue;
       uploadZipImages(id);
-      needsRestored |= tagRestored;
       fogs.add(
         _putFog(
           id,
@@ -419,8 +456,8 @@ ImportPlan planImport(
         continue;
       }
       if (tagRestored) {
-        needsRestored = true;
         content.body = withLine(content.body, '#$restoredTag');
+        content.addTag(restoredTag);
       }
       drops.add(_putDrop(id, content, created, server));
       continue;
@@ -428,52 +465,36 @@ ImportPlan planImport(
     final current = _DropContent.fromRow(server.data);
     if (current.same(content) ||
         current.same(
-          content.withBody(withLine(content.body, '#$restoredTag')),
-        )) {
+          content
+              .withBody(withLine(content.body, '#$restoredTag'))
+              .withTag(restoredTag),
+        ) ||
+        _alreadyMerged(current, content)) {
       summary.identical++;
       continue;
     }
     summary.conflicts++;
     final serverTitle = current.title;
-    final zip = zipWins(updated, server.updatedAt);
-    if (zip) {
-      // The server's title stays: other Fogs may link to it.
-      drops.add(
-        _putDrop(
-          target,
-          content.withTitle(serverTitle),
-          server.data['created_at_ms'] as int,
-          server,
-        ),
-      );
-    }
+    final serverBlank = _blank(current.body);
+    final zipBlank = _blank(content.body);
+    // An empty side is no conflict: the one with text stays, as it is.
+    final zip = serverBlank != zipBlank
+        ? serverBlank
+        : zipWins(updated, server.updatedAt);
+    // The server's title stays: other Fogs may link to it.
+    final winner = zip ? content.withTitle(serverTitle) : current;
     final loser = zip ? current : content;
-    final winner = zip ? content : current;
-    if (loser.body != winner.body && loser.body.trim().isNotEmpty) {
-      copyFog(
-        sourceId: target,
-        body: loser.body,
-        createdAt: zip ? server.data['created_at_ms'] as int : created,
-        line: '[[$serverTitle]] #$conflictTag',
-      );
+    if (!_blank(loser.body) && loser.body != winner.body) {
+      // The Drop stays one Drop: the losing text goes under a rule at its
+      // end, with the tag, so the tag's Stream lists the Drop too.
+      winner.body = withSection(winner.body, loser.body, '#$conflictTag');
+      winner.addTag(conflictTag);
     }
-  }
-
-  // Fogdrop's own Drops for what it kept, made before the Fogs that name them.
-  for (final (name, needed) in [
-    (conflictTag, needsConflict),
-    (restoredTag, needsRestored),
-  ]) {
-    if (!needed || state.names[dropNameKey(name)] != null) continue;
-    plan.ops.add(
-      _putDrop(
-        copyId('fogdrop', name),
-        _DropContent(name, '', [], [], false),
-        now,
-        null,
-      ),
+    drops.add(
+      _putDrop(target, winner, server.data['created_at_ms'] as int, server),
     );
   }
+
   plan.ops.addAll(drops);
   plan.ops.addAll(fogs);
   for (final copy in copies) {
@@ -662,6 +683,15 @@ class _DropContent {
   String title;
   String body;
   final List<String> tags;
+
+  void addTag(String tag) {
+    if (!tags.any((value) => dropNameKey(value) == dropNameKey(tag))) {
+      tags.add(tag);
+    }
+  }
+
+  _DropContent withTag(String tag) =>
+      _DropContent(title, body, [...tags], aliases, bookmarked)..addTag(tag);
   final List<String> aliases;
   final bool bookmarked;
 
