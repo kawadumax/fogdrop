@@ -70,8 +70,12 @@ class _BackupImportTileState extends ConsumerState<BackupImportTile> {
           if (mounted) setState(() => progress = value);
         },
       );
-      ref.invalidate(fogsProvider);
-      ref.invalidate(dropsProvider);
+      // Reload in place. Invalidating these providers would close the HTTP
+      // client their notifier keeps, and the next load would fail.
+      await Future.wait([
+        ref.read(fogsProvider.notifier).refreshTimeline(),
+        ref.read(dropsProvider.notifier).refreshDrops(),
+      ]).catchError((_) => const <void>[]);
       _message(
         result.stale == 0
             ? _text(
